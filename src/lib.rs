@@ -603,6 +603,7 @@ impl Calculator {
     fn reset(&mut self) {
         self.numbers.clear();
         self.state = State::Initial;
+        self.context.set_max_none();
         self.function.fill((None, None));
         self.negative.fill(NegPos::Init);
         self.negstate = NegPos::Init;
@@ -939,7 +940,6 @@ impl Calculator {
 
     pub fn run<S: AsRef<[u8]>>(&mut self, expr: S) -> Result<Float, CalcError> {
         let vec_expr: Vec<u8>;
-        self.context.set_max_none();
         let new_expr = if self.filter {
             vec_expr = expr.as_ref().iter().copied()
                 .filter(|&b| !b.is_ascii_whitespace()).collect();
