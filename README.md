@@ -36,7 +36,7 @@
 - `cbrt`, `fac`, `erf`, `li2`, `exp`, `exp2`, `exp10`, `eint`, `zeta`, `trunc`, `gamma`, `floor`, `fract`,
 - `signum`, `erfc`, `digamma`, `recip`, `ln_gamma`, `j0`, `j1`, `y0`, `y1`, `square`, `sinh`, `ai`
 - 高级数学函数【双参数】: `root`, `max`, `min`, `sinu`, `atan2`, `hypot`, `tanu`, `gamma_inc`,
-- `positive_diff`, `remainder`, `rooti`, `agm`, `pow`, `jn`, `yn`, `copysign`
+- `positive_diff`, `remainder`, `rooti`, `agm`, `pow`, `jn`, `yn`, `copysign`, `fmod`, `rem`
 
 <img src="https://github.com/lhjok/Calculator/blob/main/assets/calc.png" width="717"/>
 
