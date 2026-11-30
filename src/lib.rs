@@ -13,13 +13,13 @@ use phf::Map;
 #[derive(Clone)]
 enum Marker {
     Init,
+    Char,
+    Const,
     Number,
     NegSub,
     LParen,
     RParen,
     Comma,
-    Char,
-    Const,
     Func,
     Fact,
     Sci,
@@ -95,122 +95,122 @@ impl Error for CalcError {}
 /// Type alias for a single-parameter mathematical function.
 type MathFn1 = fn(Float, &mut Float, &Context, usize) -> Result<Float, CalcError>;
 static MATH1: Map<&'static [u8], MathFn1> = phf_map! {
-    b"ai" => |v, _, c, _| v.ai().accuracy(c.max.as_ref()),
-    b"li2" => |v, _, c, _| v.li2().accuracy(c.max.as_ref()),
-    b"erf" => |v, _, c, _| v.erf().accuracy(c.max.as_ref()),
-    b"erfc" => |v, _, c, _| v.erfc().accuracy(c.max.as_ref()),
-    b"abs" => |v, _, c, _| v.abs().accuracy(c.max.as_ref()),
-    b"ln" => |v, _, c, n| if v <= 0.0 {
+    b"ai" => |v, _, ctx, _| v.ai().accuracy(ctx),
+    b"li2" => |v, _, ctx, _| v.li2().accuracy(ctx),
+    b"erf" => |v, _, ctx, _| v.erf().accuracy(ctx),
+    b"erfc" => |v, _, ctx, _| v.erfc().accuracy(ctx),
+    b"abs" => |v, _, ctx, _| v.abs().accuracy(ctx),
+    b"ln" => |v, _, ctx, n| if v <= 0.0 {
         let err = "Ln Requires Param > 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.ln().accuracy(c.max.as_ref()) },
-    b"exp" => |v, _, c, _| v.exp().accuracy(c.max.as_ref()),
-    b"exp2" => |v, _, c, _| v.exp2().accuracy(c.max.as_ref()),
-    b"exp10" => |v, _, c, _| v.exp10().accuracy(c.max.as_ref()),
-    b"trunc" => |v, _, c, _| v.trunc().accuracy(c.max.as_ref()),
-    b"zeta" => |v, _, c, n| if v == 1.0 {
+    } else { v.ln().accuracy(ctx) },
+    b"exp" => |v, _, ctx, _| v.exp().accuracy(ctx),
+    b"exp2" => |v, _, ctx, _| v.exp2().accuracy(ctx),
+    b"exp10" => |v, _, ctx, _| v.exp10().accuracy(ctx),
+    b"trunc" => |v, _, ctx, _| v.trunc().accuracy(ctx),
+    b"zeta" => |v, _, ctx, n| if v == 1.0 {
         let err = "Zeta Requires Param ≠ 1".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.zeta().accuracy(c.max.as_ref()) },
-    b"gamma" => |v, f, c, n| if v <= 0.0 && is_integer(&v, f) {
+    } else { v.zeta().accuracy(ctx) },
+    b"gamma" => |v, f, ctx, n| if v <= 0.0 && is_integer(&v, f) {
         let err = "Gamma Requires Param > 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.gamma().accuracy(c.max.as_ref()) },
-    b"digamma" => |v, f, c, n| if v <= 0.0 && is_integer(&v, f) {
+    } else { v.gamma().accuracy(ctx) },
+    b"digamma" => |v, f, ctx, n| if v <= 0.0 && is_integer(&v, f) {
         let err = "DiGamma Requires Param > 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.digamma().accuracy(c.max.as_ref()) },
-    b"eint" => |v, _, c, n| if v == 0.0 {
+    } else { v.digamma().accuracy(ctx) },
+    b"eint" => |v, _, ctx, n| if v == 0.0 {
         let err = "Eint Requires Param ≠ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.eint().accuracy(c.max.as_ref()) },
-    b"log2" => |v, _, c, n| if v <= 0.0 {
+    } else { v.eint().accuracy(ctx) },
+    b"log2" => |v, _, ctx, n| if v <= 0.0 {
         let err = "Log2 Requires Param > 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.log2().accuracy(c.max.as_ref()) },
-    b"log10" => |v, _, c, n| if v <= 0.0 {
+    } else { v.log2().accuracy(ctx) },
+    b"log10" => |v, _, ctx, n| if v <= 0.0 {
         let err = "Log10 Requires Param > 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.log10().accuracy(c.max.as_ref()) },
-    b"cos" => |v, _, c, _| v.cos().accuracy(c.max.as_ref()),
-    b"sin" => |v, _, c, _| v.sin().accuracy(c.max.as_ref()),
-    b"tan" => |v, _, c, _| v.tan().accuracy(c.max.as_ref()),
-    b"sec" => |v, _, c, _| v.sec().accuracy(c.max.as_ref()),
-    b"csc" => |v, _, c, n| if v == 0.0 {
+    } else { v.log10().accuracy(ctx) },
+    b"cos" => |v, _, ctx, _| v.cos().accuracy(ctx),
+    b"sin" => |v, _, ctx, _| v.sin().accuracy(ctx),
+    b"tan" => |v, _, ctx, _| v.tan().accuracy(ctx),
+    b"sec" => |v, _, ctx, _| v.sec().accuracy(ctx),
+    b"csc" => |v, _, ctx, n| if v == 0.0 {
         let err = "Csc Requires Param ≠ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.csc().accuracy(c.max.as_ref()) },
-    b"cot" => |v, _, c, n| if v == 0.0 {
+    } else { v.csc().accuracy(ctx) },
+    b"cot" => |v, _, ctx, n| if v == 0.0 {
         let err = "Cot Requires Param ≠ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.cot().accuracy(c.max.as_ref()) },
-    b"cosh" => |v, _, c, _| v.cosh().accuracy(c.max.as_ref()),
-    b"sinh" => |v, _, c, _| v.sinh().accuracy(c.max.as_ref()),
-    b"tanh" => |v, _, c, _| v.tanh().accuracy(c.max.as_ref()),
-    b"ceil" => |v, _, c, _| v.ceil().accuracy(c.max.as_ref()),
-    b"signum" => |v, _, c, _| v.signum().accuracy(c.max.as_ref()),
-    b"floor" => |v, _, c, _| v.floor().accuracy(c.max.as_ref()),
-    b"fract" => |v, _, c, _| v.fract().accuracy(c.max.as_ref()),
-    b"ln_gamma" => |v, _, c, n| if v <= 0.0 {
+    } else { v.cot().accuracy(ctx) },
+    b"cosh" => |v, _, ctx, _| v.cosh().accuracy(ctx),
+    b"sinh" => |v, _, ctx, _| v.sinh().accuracy(ctx),
+    b"tanh" => |v, _, ctx, _| v.tanh().accuracy(ctx),
+    b"ceil" => |v, _, ctx, _| v.ceil().accuracy(ctx),
+    b"signum" => |v, _, ctx, _| v.signum().accuracy(ctx),
+    b"floor" => |v, _, ctx, _| v.floor().accuracy(ctx),
+    b"fract" => |v, _, ctx, _| v.fract().accuracy(ctx),
+    b"ln_gamma" => |v, _, ctx, n| if v <= 0.0 {
         let err = "LnGamma Requires Param > 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.ln_gamma().accuracy(c.max.as_ref()) },
-    b"j0" => |v, _, c, _| v.j0().accuracy(c.max.as_ref()),
-    b"j1" => |v, _, c, _| v.j1().accuracy(c.max.as_ref()),
-    b"y0" => |v, _, c, n| if v <= 0.0 {
+    } else { v.ln_gamma().accuracy(ctx) },
+    b"j0" => |v, _, ctx, _| v.j0().accuracy(ctx),
+    b"j1" => |v, _, ctx, _| v.j1().accuracy(ctx),
+    b"y0" => |v, _, ctx, n| if v <= 0.0 {
         let err = "Y0 Requires Param > 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.y0().accuracy(c.max.as_ref()) },
-    b"y1" => |v, _, c, n| if v <= 0.0 {
+    } else { v.y0().accuracy(ctx) },
+    b"y1" => |v, _, ctx, n| if v <= 0.0 {
         let err = "Y1 Requires Param > 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.y1().accuracy(c.max.as_ref()) },
-    b"square" => |v, _, c, _| v.square().accuracy(c.max.as_ref()),
-    b"recip" => |v, _, c, n| if v == 0.0 {
+    } else { v.y1().accuracy(ctx) },
+    b"square" => |v, _, ctx, _| v.square().accuracy(ctx),
+    b"recip" => |v, _, ctx, n| if v == 0.0 {
         let err = "Recip Requires Param ≠ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.recip().accuracy(c.max.as_ref()) },
-    b"csch" => |v, _, c, n| if v == 0.0 {
+    } else { v.recip().accuracy(ctx) },
+    b"csch" => |v, _, ctx, n| if v == 0.0 {
         let err = "Csch Requires Param ≠ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.csch().accuracy(c.max.as_ref()) },
-    b"sech" => |v, _, c, _| v.sech().accuracy(c.max.as_ref()),
-    b"coth" => |v, _, c, n| if v == 0.0 {
+    } else { v.csch().accuracy(ctx) },
+    b"sech" => |v, _, ctx, _| v.sech().accuracy(ctx),
+    b"coth" => |v, _, ctx, n| if v == 0.0 {
         let err = "Coth Requires Param ≠ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.coth().accuracy(c.max.as_ref()) },
-    b"acos" => |v, _, c, n| if v < -1.0 || v > 1.0 {
+    } else { v.coth().accuracy(ctx) },
+    b"acos" => |v, _, ctx, n| if v < -1.0 || v > 1.0 {
         let err = "Acos Requires Param ≥ -1 and ≤ 1".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.acos().accuracy(c.max.as_ref()) },
-    b"asin" => |v, _, c, n| if v < -1.0 || v > 1.0 {
+    } else { v.acos().accuracy(ctx) },
+    b"asin" => |v, _, ctx, n| if v < -1.0 || v > 1.0 {
         let err = "Asin Requires Param ≥ -1 and ≤ 1".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.asin().accuracy(c.max.as_ref()) },
-    b"atan" => |v, _, c, _| v.atan().accuracy(c.max.as_ref()),
-    b"acosh" => |v, _, c, n| if v < 1.0 {
+    } else { v.asin().accuracy(ctx) },
+    b"atan" => |v, _, ctx, _| v.atan().accuracy(ctx),
+    b"acosh" => |v, _, ctx, n| if v < 1.0 {
         let err = "Acosh Requires Param ≥ 1".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.acosh().accuracy(c.max.as_ref()) },
-    b"asinh" => |v, _, c, _| v.asinh().accuracy(c.max.as_ref()),
-    b"atanh" => |v, _, c, n| if v <= -1.0 || v >= 1.0 {
+    } else { v.acosh().accuracy(ctx) },
+    b"asinh" => |v, _, ctx, _| v.asinh().accuracy(ctx),
+    b"atanh" => |v, _, ctx, n| if v <= -1.0 || v >= 1.0 {
         let err = "Atanh Requires Param > -1 and < 1".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.atanh().accuracy(c.max.as_ref()) },
-    b"cbrt" => |v, _, c, _| v.cbrt().accuracy(c.max.as_ref()),
-    b"sqrt" => |v, _, c, n| if v < 0.0 {
+    } else { v.atanh().accuracy(ctx) },
+    b"cbrt" => |v, _, ctx, _| v.cbrt().accuracy(ctx),
+    b"sqrt" => |v, _, ctx, n| if v < 0.0 {
         let err = "Sqrt Requires Param ≥ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v.sqrt().accuracy(c.max.as_ref()) },
-    b"fac" => |v, f, c, n| if v < 0.0 || !is_integer(&v, f) {
+    } else { v.sqrt().accuracy(ctx) },
+    b"fac" => |v, f, ctx, n| if v < 0.0 || !is_integer(&v, f) {
         let err = "Factorial Requires Param Non-negative Integer".to_owned();
         Err(CalcError::ParameterError((n, err)))
     } else {
         let to_u32 = v.to_u32_saturating().ok_or(CalcError::UnknownError)?;
-        let max_allowed = std::cmp::min(10000, 100+((c.prec/64)*100));
+        let max_allowed = std::cmp::min(10000, 100+((ctx.prec/64)*100));
         if to_u32 < max_allowed {
             let fac = Float::factorial(to_u32);
-            Float::with_val(c.prec, fac).accuracy(c.max.as_ref())
+            Float::with_val(ctx.prec, fac).accuracy(ctx)
         } else {
             let err = format!("Factorial Requires Expected Param < {}", max_allowed);
             Err(CalcError::ParameterError((n, err)))
@@ -221,72 +221,73 @@ static MATH1: Map<&'static [u8], MathFn1> = phf_map! {
 /// Type alias for a two-parameter mathematical function.
 type MathFn2 = fn(Float, &Float, &mut Float, &Context, usize) -> Result<Float, CalcError>;
 static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
-    b"sinu" => |v1, v2, f, c, n| if *v2 < 0.0 || !is_integer(&v2, f) {
+    b"sinu" => |v1, v2, f, ctx, n| if *v2 < 0.0 || !is_integer(&v2, f) {
         let err = "SinU Requires Param2 Non-negative Integer".to_owned();
         Err(CalcError::ParameterError((n, err)))
     } else {
         let to_u32 = v2.to_u32_saturating().ok_or(CalcError::UnknownError)?;
-        v1.sin_u(to_u32).accuracy(c.max.as_ref())
+        v1.sin_u(to_u32).accuracy(ctx)
     },
-    b"tanu" => |v1, v2, f, c, n| if *v2 < 0.0 || !is_integer(&v2, f) {
+    b"tanu" => |v1, v2, f, ctx, n| if *v2 < 0.0 || !is_integer(&v2, f) {
         let err = "TanU Requires Param2 Non-negative Integer".to_owned();
         Err(CalcError::ParameterError((n, err)))
     } else {
         let to_u32 = v2.to_u32_saturating().ok_or(CalcError::UnknownError)?;
-        v1.tan_u(to_u32).accuracy(c.max.as_ref())
+        v1.tan_u(to_u32).accuracy(ctx)
     },
-    b"gamma_inc" => |v1, v2, _, c, n| if v1 <= 0.0 || *v2 < 0.0 {
+    b"gamma_inc" => |v1, v2, _, ctx, n| if v1 <= 0.0 || *v2 < 0.0 {
         let err = "GammaInc Requires Param1 > 0 and Param2 ≥ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v1.gamma_inc(v2).accuracy(c.max.as_ref()) },
-    b"remainder" | b"fmod" | b"rem" => |v1, v2, _, c, n| if *v2 == 0.0 {
+    } else { v1.gamma_inc(v2).accuracy(ctx) },
+    b"remainder" | b"fmod" | b"rem" => |v1, v2, _, ctx, n| if *v2 == 0.0 {
         let err = "Remainder Requires Param2 ≠ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v1.remainder(v2).accuracy(c.max.as_ref()) },
-    b"agm" => |v1, v2, _, c, n| if v1 < 0.0 || *v2 < 0.0 {
+    } else { v1.remainder(v2).accuracy(ctx) },
+    b"agm" => |v1, v2, _, ctx, n| if v1 < 0.0 || *v2 < 0.0 {
         let err = "Agm Requires Param(1 and 2) ≥ 0".to_owned();
         Err(CalcError::ParameterError((n, err)))
-    } else { v1.agm(v2).accuracy(c.max.as_ref()) },
-    b"max" => |v1, v2, _, c, _| v1.max(v2).accuracy(c.max.as_ref()),
-    b"min" => |v1, v2, _, c, _| v1.min(v2).accuracy(c.max.as_ref()),
-    b"atan2" => |v1, v2, _, c, _| v1.atan2(v2).accuracy(c.max.as_ref()),
-    b"positive_diff" => |v1, v2, _, c, _| v1.positive_diff(v2).accuracy(c.max.as_ref()),
-    b"copysign" => |v1, v2, _, c, _| v1.copysign(v2).accuracy(c.max.as_ref()),
-    b"hypot" => |v1, v2, _, c, _| v1.hypot(v2).accuracy(c.max.as_ref()),
-    b"pow" => |v1, v2, _, c, _| v1.pow(v2).accuracy(c.max.as_ref()),
-    b"root" => |v1, v2, f, c, n| if *v2 <= 0.0 || !is_integer(&v2, f) {
+    } else { v1.agm(v2).accuracy(ctx) },
+    b"max" => |v1, v2, _, ctx, _| v1.max(v2).accuracy(ctx),
+    b"min" => |v1, v2, _, ctx, _| v1.min(v2).accuracy(ctx),
+    b"atan2" => |v1, v2, _, ctx, _| v1.atan2(v2).accuracy(ctx),
+    b"positive_diff" => |v1, v2, _, ctx, _| v1.positive_diff(v2).accuracy(ctx),
+    b"copysign" => |v1, v2, _, ctx, _| v1.copysign(v2).accuracy(ctx),
+    b"hypot" => |v1, v2, _, ctx, _| v1.hypot(v2).accuracy(ctx),
+    b"pow" => |v1, v2, _, ctx, _| v1.pow(v2).accuracy(ctx),
+    b"root" => |v1, v2, f, ctx, n| if *v2 <= 0.0 || !is_integer(&v2, f) {
         let err = "Root Requires Param2 > 0 and Non-negative Integer".to_owned();
         Err(CalcError::ParameterError((n, err)))
     } else {
         let to_u32 = v2.to_u32_saturating().ok_or(CalcError::UnknownError)?;
-        v1.root(to_u32).accuracy(c.max.as_ref())
+        v1.root(to_u32).accuracy(ctx)
     },
-    b"rooti" => |v1, v2, f, c, n| if *v2 == 0.0 || !is_integer(&v2, f) {
+    b"rooti" => |v1, v2, f, ctx, n| if *v2 == 0.0 || !is_integer(&v2, f) {
         let err = "RootI Requires Param2 ≠ 0 and Exact Integer".to_owned();
         Err(CalcError::ParameterError((n, err)))
     } else {
         let to_i32 = v2.to_i32_saturating().ok_or(CalcError::UnknownError)?;
-        v1.root_i(to_i32).accuracy(c.max.as_ref())
+        v1.root_i(to_i32).accuracy(ctx)
     },
-    b"jn" => |v1, v2, f, c, n| if !is_integer(&v2, f) {
+    b"jn" => |v1, v2, f, ctx, n| if !is_integer(&v2, f) {
         let err = "Jn Requires Param2 Exact Integer".to_owned();
         Err(CalcError::ParameterError((n, err)))
     } else {
         let to_i32 = v2.to_i32_saturating().ok_or(CalcError::UnknownError)?;
-        v1.jn(to_i32).accuracy(c.max.as_ref())
+        v1.jn(to_i32).accuracy(ctx)
     },
-    b"yn" => |v1, v2, f, c, n| if v1 <= 0.0 || !is_integer(&v2, f) {
+    b"yn" => |v1, v2, f, ctx, n| if v1 <= 0.0 || !is_integer(&v2, f) {
         let err = "Yn Requires Param1 > 0 and Param2 Exact Integer".to_owned();
         Err(CalcError::ParameterError((n, err)))
     } else {
         let to_i32 = v2.to_i32_saturating().ok_or(CalcError::UnknownError)?;
-        v1.yn(to_i32).accuracy(c.max.as_ref())
+        v1.yn(to_i32).accuracy(ctx)
     },
 };
 
 #[derive(Clone)]
 struct Context {
-    pub max: Option<Float>,
+    pub max: Float,
+    pub enable: bool,
     pub prec: u32,
 }
 
@@ -317,9 +318,9 @@ fn max_value(prec: u32) -> Float {
     Float::with_val(prec, max_val)
 }
 
-fn extract(expr: &[u8], c: &Context, n: usize, i: usize) -> Result<Float, CalcError> {
+fn extract(expr: &[u8], ctx: &Context, n: usize, i: usize) -> Result<Float, CalcError> {
     match Float::parse(&expr[n..i]) {
-        Ok(valid) => Float::with_val(c.prec, valid).accuracy(c.max.as_ref()),
+        Ok(valid) => Float::with_val(ctx.prec, valid).accuracy(ctx),
         Err(_) => Err(CalcError::InvalidNumber((n, i))),
     }
 }
@@ -329,13 +330,13 @@ trait ByteExt {
     /// Returns the precedence of the operator. Higher values mean higher priority.
     fn priority(&self) -> Result<u8, CalcError>;
     /// Performs the mathematical operation using the top two numbers from the calculator stack.
-    fn computing(&self, n: &mut Calculator) -> Result<Float, CalcError>;
+    fn computing(&self, calc: &mut Calculator) -> Result<Float, CalcError>;
 }
 
 /// Extension trait for `rug::Float` to provide formatting and accuracy checks.
 trait FloatExt {
     /// Validates if the result is a finite number and within the allowed magnitude.
-    fn accuracy(self, max_val: Option<&Float>) -> Result<Float, CalcError>;
+    fn accuracy(self, context: &Context) -> Result<Float, CalcError>;
     /// Converts the arbitrary-precision float to a rounded string representation.
     /// Supports custom precision up to 10000 decimal places.
     fn to_round(&self, digits: Option<u32>) -> Result<String, CalcError>;
@@ -361,28 +362,28 @@ impl ByteExt for u8 {
         }
     }
 
-    fn computing(&self, num: &mut Calculator) -> Result<Float, CalcError> {
-        let ctx = &num.context;
-        let c1 = num.numbers.pop().ok_or(CalcError::StackError)?;
-        let c2 = num.numbers.pop().ok_or(CalcError::StackError)?;
+    fn computing(&self, calc: &mut Calculator) -> Result<Float, CalcError> {
+        let context = &calc.context;
+        let c1 = calc.numbers.pop().ok_or(CalcError::StackError)?;
+        let c2 = calc.numbers.pop().ok_or(CalcError::StackError)?;
         match self {
-            b'+' => Float::with_val(ctx.prec, &c2 + &c1).accuracy(ctx.max.as_ref()),
-            b'-' => Float::with_val(ctx.prec, &c2 - &c1).accuracy(ctx.max.as_ref()),
-            b'*' => Float::with_val(ctx.prec, &c2 * &c1).accuracy(ctx.max.as_ref()),
-            b'/' if &c1 != &0.0 => Float::with_val(ctx.prec, &c2 / &c1).accuracy(ctx.max.as_ref()),
-            b'%' if &c1 != &0.0 => c2.remainder(&c1).accuracy(ctx.max.as_ref()),
-            b'^' => Float::with_val(ctx.prec, &c2.pow(&c1)).accuracy(ctx.max.as_ref()),
+            b'+' => Float::with_val(context.prec, &c2 + &c1).accuracy(context),
+            b'-' => Float::with_val(context.prec, &c2 - &c1).accuracy(context),
+            b'*' => Float::with_val(context.prec, &c2 * &c1).accuracy(context),
+            b'/' if &c1 != &0.0 => Float::with_val(context.prec, &c2 / &c1).accuracy(context),
+            b'%' if &c1 != &0.0 => c2.remainder(&c1).accuracy(context),
+            b'^' => Float::with_val(context.prec, &c2.pow(&c1)).accuracy(context),
             _ => Err(CalcError::DivideByZero),
         }
     }
 }
 
 impl FloatExt for Float {
-    fn accuracy(self, max_val: Option<&Float>) -> Result<Float, CalcError> {
+    fn accuracy(self, context: &Context) -> Result<Float, CalcError> {
         if self.is_nan() || self.is_infinite() {
             return Err(CalcError::BeyondAccuracy);
-        } else if let Some(max) = max_val {
-            if self > *max || self < *max.as_neg() {
+        } else if context.enable {
+            if self > context.max || self < *context.max.as_neg() {
                 return Err(CalcError::BeyondAccuracy);
             }
         } Ok(self)
@@ -548,13 +549,16 @@ impl StringExt for String {
 
 impl Context {
     fn new(prec: u32) -> Self {
-        Self { prec, max: None }
+        Self {
+            prec, enable: false,
+            max: max_value(prec),
+        }
     }
-    fn set_max_some(&mut self) {
-        self.max = Some(max_value(self.prec));
+    fn set_disable_max(&mut self) {
+        self.enable = false;
     }
-    fn set_max_none(&mut self) {
-        self.max = None;
+    fn set_enable_max(&mut self) {
+        self.enable = true;
     }
 }
 
@@ -585,25 +589,25 @@ impl Calculator {
 
     /// Pre-allocates capacity for the numbers stack to avoid frequent reallocations.
     pub fn set_numbers_size(&mut self, size: usize) -> &mut Self {
-        self.numbers = Vec::with_capacity(size); self
+        self.numbers = Vec::with_capacity(size.max(96)); self
     }
 
     /// Pre-allocates capacity for the operator stack to avoid frequent reallocations.
     pub fn set_operator_size(&mut self, size: usize) -> &mut Self {
-        self.operator = Vec::with_capacity(size);
-        self.negative = vec![NegPos::Init; size]; self
+        self.operator = Vec::with_capacity(size.max(64));
+        self.negative = vec![NegPos::Init; size.max(64)]; self
     }
 
     /// Resizes and initializes the function and parameter storage vectors to the specified size.
     pub fn set_function_size(&mut self, size: usize) -> &mut Self {
-        self.function = vec![(None, None); size];
-        self.parameter = vec![None; size]; self
+        self.function = vec![(None, None); size.max(32)];
+        self.parameter = vec![None; size.max(32)]; self
     }
 
     fn reset(&mut self) {
         self.numbers.clear();
         self.state = State::Initial;
-        self.context.set_max_none();
+        self.context.set_disable_max();
         self.function.fill((None, None));
         self.negative.fill(NegPos::Init);
         self.negstate = NegPos::Init;
@@ -952,7 +956,7 @@ impl Calculator {
     pub fn run_round<S: AsRef<[u8]>>(
         &mut self, expr: S, digits: Option<u32>
     ) -> Result<String, CalcError> {
-        self.context.set_max_some();
+        self.context.set_enable_max();
         match self.run(expr) {
             Ok(value) => Ok(value.to_round(digits)?),
             Err(err) => Err(err)
