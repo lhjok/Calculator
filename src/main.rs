@@ -129,6 +129,12 @@ fn handle_key(
                             '1' => if modi.shift() {
                                 Some(operator(String::from("!")))
                             } else { Some(Message::Digit(String::from("1"))) },
+                            '2' => if modi.shift() {
+                                Some(Message::Func(String::from("@")))
+                            } else { Some(Message::Digit(String::from("2"))) },
+                            '4' => if modi.shift() {
+                                Some(Message::Func(String::from("$")))
+                            } else { Some(Message::Digit(String::from("4"))) },
                             '5' => if modi.shift() {
                                 Some(operator(String::from("%")))
                             } else { Some(Message::Digit(String::from("5"))) },
@@ -148,6 +154,9 @@ fn handle_key(
                             _ => Some(Message::Digit(ch.to_string())),
                         }},
                         ch @ 'a'..='z' => { match ch {
+                            'r' => if modi.shift() {
+                                Some(operator(String::from("R")))
+                            } else { Some(operator(String::from("r"))) },
                             'e' => if modi.shift() {
                                 Some(Message::Digit(String::from("E")))
                             } else { Some(Message::Digit(String::from("e"))) },
@@ -173,7 +182,7 @@ fn handle_key(
                     }},
                     None => None,
                 }},
-                Key::Named(Named::Enter) => Some(operator(String::from("="))),
+                Key::Named(Named::Enter) => Some(operator(String::from("R"))),
                 Key::Named(Named::Backspace) =>
                     Some(operator(String::from("\u{25C4}"))),
                 _ => None,
@@ -294,7 +303,7 @@ impl GCalculator {
                         .style(custom_rule),
                     space::vertical().height(5.0)
                 ]},
-                text(format!("{}=", fill(&d.express(), 60)))
+                text(format!("{}", fill(&d.express(), 60)))
                     .size(21.0)
                     .width(Length::Fill)
                     .height(Length::Shrink)
@@ -522,7 +531,7 @@ impl GCalculator {
                     self.show = trunc(self.value.as_str());
                 }
             },
-            "=" => {
+            "R" => {
                 self.state = State::Set;
                 if self.value != "0" {
                     let expr = oper_repl(self.value.as_str());
