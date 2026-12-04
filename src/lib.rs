@@ -1231,6 +1231,7 @@ impl Calculator {
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
+                                    self.state = State::Initial;
                                     self.marker = Marker::Init;
                                     self.bracket -= 1;
                                     return Ok(ResVal::Break);
