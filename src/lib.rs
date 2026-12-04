@@ -778,7 +778,7 @@ impl Calculator {
     fn finish(&mut self, expr: &[u8], locat: usize, end_idx: usize) -> Result<ResVal, CalcError> {
         if matches!(self.marker, Marker::Init) {
             return Err(CalcError::EmptyExpression);
-        } else if matches!(self.marker, Marker::NegSub | Marker::Oper | Marker::Char) {
+        } else if matches!(self.marker, Marker::NegSub | Marker::Oper) {
             return Err(CalcError::ExpressionError(end_idx));
         } else if self.bracket > 0 {
             return Err(CalcError::UnmatchedParentheses(self.bracket));
@@ -812,7 +812,6 @@ impl Calculator {
             }
         }
         if self.usecustom.len() == 0 {
-            println!("finish {:?}", self.numbers.len());
             while let Some(op) = self.operator.pop() {
                 let mut value = op.computing(self)?;
                 self.apply_power_negation(op, &mut value);
