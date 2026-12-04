@@ -812,6 +812,7 @@ impl Calculator {
             }
         }
         if self.usecustom.len() == 0 {
+            println!("finish {:?}", self.numbers.len());
             while let Some(op) = self.operator.pop() {
                 let mut value = op.computing(self)?;
                 self.apply_power_negation(op, &mut value);
@@ -877,9 +878,6 @@ impl Calculator {
         let mut def_function: Option<DefFunction> = None;
         let mut expression: Option<&[u8]> = None;
         let mut scratch = Float::new(self.context.prec);
-        if params.is_some() {
-            println!("{:?}", params.unwrap().params);
-        }
         for (index, &valid) in bytes.iter().enumerate() {
             match valid {
                 b'0'..=b'9' | b'.' => {
@@ -924,7 +922,7 @@ impl Calculator {
                         self.eval_power_first()?;
                         self.implicit_mul();
                         locat = index;
-                    } 
+                    }
                     self.marker = Marker::Char;
                     continue;
                 },
@@ -1233,7 +1231,7 @@ impl Calculator {
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
-                                    self.marker = Marker::RParen;
+                                    self.marker = Marker::Init;
                                     self.bracket -= 1;
                                     return Ok(ResVal::Break);
                                 } else {
@@ -1271,6 +1269,7 @@ impl Calculator {
                 b'=' => if matches!(self.state, State::Custom) {
                     if matches!(self.marker, Marker::RParen) {
                         expression = Some(&bytes[index+1..]);
+                        self.marker = Marker::Init;
                         break;
                     } else if matches!(self.marker, Marker::Char) {
                         let name = &bytes[locat..index];
