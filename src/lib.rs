@@ -311,9 +311,15 @@ static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
 };
 
 #[derive(Clone)]
+struct UserParams {
+    args: Vec<Float>,
+    params: Vec<String>,
+}
+
+#[derive(Clone)]
 struct UserFunction {
     locat: usize,
-    params: Vec<Float>,
+    params: UserParams,
     expression: String,
 }
 
@@ -610,9 +616,18 @@ impl DefFunction {
     }
 }
 
+impl UserParams {
+    fn from(args: Vec<Float>, params: Vec<String>) -> Self {
+        Self { args, params }
+    }
+}
+
 impl UserFunction {
-    fn from(params: Vec<Float>, expr: String) -> Self {
-        Self { locat: 0, params, expression: expr, }
+    fn from(params: UserParams, expr: String) -> Self {
+        Self {
+            locat: 0, params,
+            expression: expr,
+        }
     }
 }
 
@@ -854,7 +869,7 @@ impl Calculator {
     }
 
     fn parse_scope(
-        &mut self, bytes: &[u8], params: Option<&Vec<Float>>,
+        &mut self, bytes: &[u8], params: Option<&UserParams>,
     ) -> Result<ResVal, CalcError> {
         let mut locat: usize = 0;
         let mut variable: Option<&[u8]> = None;
@@ -862,6 +877,9 @@ impl Calculator {
         let mut def_function: Option<DefFunction> = None;
         let mut expression: Option<&[u8]> = None;
         let mut scratch = Float::new(self.context.prec);
+        if params.is_some() {
+            println!("{:?}", params.unwrap().params);
+        }
         for (index, &valid) in bytes.iter().enumerate() {
             match valid {
                 b'0'..=b'9' | b'.' => {
@@ -928,7 +946,15 @@ impl Calculator {
                         if matches!(self.marker, Marker::Char) {
                             let name = &bytes[locat..index];
                             let key = String::from_utf8(name.to_vec()).unwrap();
-                            if let Some(value) = self.environ.variables.get(&key) {
+                            if let Some(param) = params {
+                                if param.params.len() == param.args.len() {
+                                    let idx = param.params.iter().position(|x| x == &key);
+                                    self.numbers.push(param.args[idx.unwrap()].clone());
+                                    self.state = State::Operand;
+                                } else {
+                                    return Err(CalcError::UnknownError);
+                                }
+                            } else if let Some(value) = self.environ.variables.get(&key) {
                                 match value {
                                     UserVal::Value(val) => {
                                         self.numbers.push(val.clone());
@@ -1192,19 +1218,23 @@ impl Calculator {
                                     .collect::<Result<Vec<Float>, CalcError>>()?;
                                     if let None = params {
                                         self.locat = index + 1;
-                                        let value = UserFunction::from(user_params, func.expression);
+                                        let params = UserParams::from(user_params, func.params);
+                                        let value = UserFunction::from(params, func.expression);
                                         self.usecustom.push(UseCustom::Func(value));
                                     } else {
                                         let user = self.usecustom.last_mut().ok_or(CalcError::StackError)?;
                                         if let UseCustom::Func(val) = user {
                                             val.locat = index + 1;
-                                            let value = UserFunction::from(user_params, func.expression);
+                                            let params = UserParams::from(user_params, func.params);
+                                            let value = UserFunction::from(params, func.expression);
                                             self.usecustom.push(UseCustom::Func(value));
                                         } else {
                                             let err = "Expected User-Defined Function".to_owned();
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
+                                    self.marker = Marker::RParen;
+                                    self.bracket -= 1;
                                     return Ok(ResVal::Break);
                                 } else {
                                     let err = format!("Expects {} parameters", func.params.len());
