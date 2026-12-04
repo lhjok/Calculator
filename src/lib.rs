@@ -1060,6 +1060,7 @@ impl Calculator {
                             self.function[target_idx] = (None, Some(func_ptr));
                             self.parameter[target_idx] = Some(1);
                         } else if let Some(func) = self.environ.functions.get(&key) {
+                            self.parameter[target_idx] = Some(1);
                             def_function = Some(func.clone());
                         } else{
                             return Err(CalcError::FunctionUndefined((locat, index)));
