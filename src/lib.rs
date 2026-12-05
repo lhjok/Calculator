@@ -794,15 +794,6 @@ impl Calculator {
                     if let UserVal::Value(val) = value {
                         self.numbers.push(val.clone());
                     } else if let UserVal::Expr(expr) = value {
-                        if self.usecustom.len() > 0 {
-                            let user = self.usecustom.last_mut().unwrap();
-                            if let UseCustom::Vars(var) = user {
-                                var.locat = end_idx;
-                            } else {
-                                let err = "Expected User-Defined Variable".to_owned();
-                                return Err(CalcError::Custom(err));
-                            }
-                        }
                         let value = UserVariable::from(expr.clone());
                         self.usecustom.push(UseCustom::Vars(value));
                         self.state = State::Initial;
@@ -965,7 +956,9 @@ impl Calculator {
                                         self.state = State::Operand;
                                     },
                                     UserVal::Expr(expr) => {
-                                        if self.usecustom.len() > 0 {
+                                        if self.usecustom.len() == 0 {
+                                            self.locat = index + 1;
+                                        } else {
                                             let user = self.usecustom.last_mut().unwrap();
                                             if let UseCustom::Vars(var) = user {
                                                 var.locat = index + 1;
@@ -1041,7 +1034,9 @@ impl Calculator {
                                 if let UserVal::Value(val) = value {
                                     self.numbers.push(func(val.clone(), &mut scratch, &self.context, index)?);
                                 } else if let UserVal::Expr(expr) = value {
-                                    if self.usecustom.len() > 0 {
+                                    if self.usecustom.len() == 0 {
+                                        self.locat = index;
+                                    } else {
                                         let user = self.usecustom.last_mut().unwrap();
                                         if let UseCustom::Vars(var) = user {
                                             var.locat = index;
@@ -1163,7 +1158,9 @@ impl Calculator {
                                         self.state = State::Operand;
                                     },
                                     UserVal::Expr(expr) => {
-                                        if self.usecustom.len() > 0 {
+                                        if self.usecustom.len() == 0 {
+                                            self.locat = index + 1;
+                                        } else {
                                             let user = self.usecustom.last_mut().unwrap();
                                             if let UseCustom::Vars(var) = user {
                                                 var.locat = index + 1;
@@ -1233,25 +1230,22 @@ impl Calculator {
                             } else if let Some(func) = def_function {
                                 if self.parameter[self.bracket] == Some(func.params.len()) {
                                     let user_params: Vec<Float> = func.params.iter()
-                                    .map(|_| self.numbers.pop().ok_or(CalcError::StackError))
-                                    .collect::<Result<Vec<Float>, CalcError>>()?;
+                                        .map(|_| self.numbers.pop().ok_or(CalcError::StackError))
+                                        .collect::<Result<Vec<Float>, CalcError>>()?;
+                                    let params = UserParams::from(user_params, func.params);
+                                    let value = UserFunction::from(params, func.expression);
                                     if self.usecustom.len() == 0 {
                                         self.locat = index + 1;
-                                        let params = UserParams::from(user_params, func.params);
-                                        let value = UserFunction::from(params, func.expression);
-                                        self.usecustom.push(UseCustom::Func(value));
                                     } else {
-                                        let user = self.usecustom.last_mut().ok_or(CalcError::StackError)?;
-                                        if let UseCustom::Func(val) = user {
-                                            val.locat = index + 1;
-                                            let params = UserParams::from(user_params, func.params);
-                                            let value = UserFunction::from(params, func.expression);
-                                            self.usecustom.push(UseCustom::Func(value));
+                                        let user = self.usecustom.last_mut().unwrap();
+                                        if let UseCustom::Func(fun) = user {
+                                            fun.locat = index + 1;
                                         } else {
                                             let err = "Expected User-Defined Function".to_owned();
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
+                                    self.usecustom.push(UseCustom::Func(value));
                                     self.state = State::Initial;
                                     self.marker = Marker::Init;
                                     self.bracket -= 1;
