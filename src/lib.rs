@@ -794,6 +794,17 @@ impl Calculator {
                     if let UserVal::Value(val) = value {
                         self.numbers.push(val.clone());
                     } else if let UserVal::Expr(expr) = value {
+                        if self.usecustom.len() == 0 {
+                            self.locat = end_idx;
+                        } else {
+                            let user = self.usecustom.last_mut().unwrap();
+                            if let UseCustom::Vars(var) = user {
+                                var.locat = end_idx;
+                            } else {
+                                let err = "Expected User-Defined Variable".to_owned();
+                                return Err(CalcError::Custom(err));
+                            }
+                        }
                         let value = UserVariable::from(expr.clone());
                         self.usecustom.push(UseCustom::Vars(value));
                         self.state = State::Initial;
@@ -1297,6 +1308,7 @@ impl Calculator {
                             variable = Some(name);
                             self.environ.variables.insert(key, UserVal::None);
                             expression = Some(&bytes[index+1..]);
+                            self.marker = Marker::Init;
                             break;
                         }
                     } else {
