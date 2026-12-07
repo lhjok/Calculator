@@ -19,6 +19,7 @@ enum Marker {
     Number,
     NegSub,
     LParen,
+    Custom,
     RParen,
     Comma,
     Char,
@@ -818,16 +819,17 @@ impl Calculator {
                 return Err(CalcError::ExpressionError(end_idx));
             }
         }
+        while let Some(op) = self.operator.pop() {
+            let mut value = op.computing(self)?;
+            self.apply_power_negation(op, &mut value);
+            self.numbers.push(value);
+        }
         if self.usecustom.len() == 0 {
-            while let Some(op) = self.operator.pop() {
-                let mut value = op.computing(self)?;
-                self.apply_power_negation(op, &mut value);
-                self.numbers.push(value);
-            }
             let result = self.numbers.pop()
                 .ok_or(CalcError::StackError)?;
             self.reset(); Ok(ResVal::Value(result))
         } else {
+            self.marker = Marker::Custom;
             Ok(ResVal::Finish)
         }
     }
@@ -943,7 +945,7 @@ impl Calculator {
                     } else if ch == b'-' && matches!(self.marker, Marker::Init | Marker::LParen | Marker::Oper | Marker::Comma) {
                         self.marker = Marker::NegSub;
                         self.negstate = NegPos::Record; continue;
-                    } else if !matches!(self.marker, Marker::Number | Marker::RParen | Marker::Const | Marker::Fact | Marker::Char) {
+                    } else if !matches!(self.marker, Marker::Number | Marker::RParen | Marker::Const | Marker::Fact | Marker::Char | Marker::Custom) {
                         return Err(CalcError::ExpressionError(index+1));
                     }
                     if matches!(self.state, State::Operator | State::Initial) {
