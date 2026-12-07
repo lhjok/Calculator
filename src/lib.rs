@@ -784,10 +784,7 @@ impl Calculator {
             return Err(CalcError::UnmatchedParentheses(self.bracket));
         }
         if matches!(self.state, State::Operator | State::Initial) {
-            if matches!(self.marker, Marker::Number) {
-                self.numbers.push(extract(expr, &self.context, locat, end_idx)?);
-                self.state = State::Operand;
-            } else if matches!(self.marker, Marker::Char) {
+            if matches!(self.marker, Marker::Char) {
                 let name = &expr[locat..end_idx];
                 let key = String::from_utf8(name.to_vec()).unwrap();
                 if let Some(value) = self.environ.variables.get(&key) {
@@ -814,6 +811,9 @@ impl Calculator {
                 } else {
                     return Err(CalcError::VariablesUndefined((locat, end_idx)));
                 }
+            } else if matches!(self.marker, Marker::Number) {
+                self.numbers.push(extract(expr, &self.context, locat, end_idx)?);
+                self.state = State::Operand;
             } else {
                 return Err(CalcError::ExpressionError(end_idx));
             }
@@ -1031,10 +1031,7 @@ impl Calculator {
                         let value = self.numbers.pop().ok_or(CalcError::StackError)?;
                         self.numbers.push(func(value, &mut scratch, &self.context, index)?);
                     } else if matches!(self.state, State::Operator | State::Initial) {
-                        if matches!(self.marker, Marker::Number) {
-                            let value = extract(bytes, &self.context, locat, index)?;
-                            self.numbers.push(func(value, &mut scratch, &self.context, index)?);
-                        } else if matches!(self.marker, Marker::Char) {
+                        if matches!(self.marker, Marker::Char) {
                             let name = &bytes[locat..index];
                             let key = String::from_utf8(name.to_vec()).unwrap();
                             if let Some(value) = self.environ.variables.get(&key) {
@@ -1061,6 +1058,9 @@ impl Calculator {
                             } else {
                                 return Err(CalcError::VariablesUndefined((locat, index)));
                             }
+                        } else if matches!(self.marker, Marker::Number) {
+                            let value = extract(bytes, &self.context, locat, index)?;
+                            self.numbers.push(func(value, &mut scratch, &self.context, index)?);
                         } else {
                             return Err(CalcError::ExpressionError(index+1));
                         }
