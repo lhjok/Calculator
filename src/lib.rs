@@ -961,30 +961,26 @@ impl Calculator {
                                     return Err(CalcError::UnknownError);
                                 }
                             } else if let Some(value) = self.environ.variables.get(&key) {
-                                match value {
-                                    UserVal::Value(val) => {
-                                        self.numbers.push(val.clone());
-                                        self.state = State::Operand;
-                                    },
-                                    UserVal::Expr(expr) => {
-                                        if self.usecustom.len() == 0 {
-                                            self.locat = index;
+                                if let UserVal::Value(val) = value {
+                                    self.numbers.push(val.clone());
+                                    self.state = State::Operand;
+                                } else if let UserVal::Expr(expr) = value {
+                                    if self.usecustom.len() == 0 {
+                                        self.locat = index;
+                                    } else {
+                                        let user = self.usecustom.last_mut().unwrap();
+                                        if let UseCustom::Vars(var) = user {
+                                            var.locat = index;
                                         } else {
-                                            let user = self.usecustom.last_mut().unwrap();
-                                            if let UseCustom::Vars(var) = user {
-                                                var.locat = index;
-                                            } else {
-                                                let err = "Expected User-Defined Variable".to_owned();
-                                                return Err(CalcError::Custom(err));
-                                            }
+                                            let err = "Expected User-Defined Variable".to_owned();
+                                            return Err(CalcError::Custom(err));
                                         }
-                                        let value = UserVariable::from(expr.clone());
-                                        self.usecustom.push(UseCustom::Vars(value));
-                                        self.state = State::Initial;
-                                        self.marker = Marker::Init;
-                                        return Ok(ResVal::Break);
-                                    },
-                                    _ => return Err(CalcError::UnknownError),
+                                    }
+                                    let value = UserVariable::from(expr.clone());
+                                    self.usecustom.push(UseCustom::Vars(value));
+                                    self.state = State::Initial;
+                                    self.marker = Marker::Init;
+                                    return Ok(ResVal::Break);
                                 }
                             } else {
                                 return Err(CalcError::VariablesUndefined((locat, index)));
@@ -1163,30 +1159,26 @@ impl Calculator {
                             let name = &bytes[locat..index];
                             let key = String::from_utf8(name.to_vec()).unwrap();
                             if let Some(value) = self.environ.variables.get(&key) {
-                                match value {
-                                    UserVal::Value(val) => {
-                                        self.numbers.push(val.clone());
-                                        self.state = State::Operand;
-                                    },
-                                    UserVal::Expr(expr) => {
-                                        if self.usecustom.len() == 0 {
-                                            self.locat = index + 1;
+                                if let UserVal::Value(val) = value {
+                                    self.numbers.push(val.clone());
+                                    self.state = State::Operand;
+                                } else if let UserVal::Expr(expr) = value {
+                                    if self.usecustom.len() == 0 {
+                                        self.locat = index;
+                                    } else {
+                                        let user = self.usecustom.last_mut().unwrap();
+                                        if let UseCustom::Vars(var) = user {
+                                            var.locat = index;
                                         } else {
-                                            let user = self.usecustom.last_mut().unwrap();
-                                            if let UseCustom::Vars(var) = user {
-                                                var.locat = index + 1;
-                                            } else {
-                                                let err = "Expected User-Defined Variable".to_owned();
-                                                return Err(CalcError::Custom(err));
-                                            }
+                                            let err = "Expected User-Defined Variable".to_owned();
+                                            return Err(CalcError::Custom(err));
                                         }
-                                        let value = UserVariable::from(expr.clone());
-                                        self.usecustom.push(UseCustom::Vars(value));
-                                        self.state = State::Initial;
-                                        self.marker = Marker::Init;
-                                        return Ok(ResVal::Break);
-                                    },
-                                    _ => return Err(CalcError::UnknownError),
+                                    }
+                                    let value = UserVariable::from(expr.clone());
+                                    self.usecustom.push(UseCustom::Vars(value));
+                                    self.state = State::Initial;
+                                    self.marker = Marker::Init;
+                                    return Ok(ResVal::Break);
                                 }
                             } else {
                                 return Err(CalcError::VariablesUndefined((locat, index)));
@@ -1256,10 +1248,10 @@ impl Calculator {
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
+                                    self.bracket -= 1;
                                     self.usecustom.push(UseCustom::Func(value));
                                     self.state = State::Initial;
                                     self.marker = Marker::Init;
-                                    self.bracket -= 1;
                                     return Ok(ResVal::Break);
                                 } else {
                                     let err = format!("Expects {} parameters", func.params.len());
