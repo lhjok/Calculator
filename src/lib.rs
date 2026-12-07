@@ -1296,7 +1296,6 @@ impl Calculator {
                 b'=' => if matches!(self.state, State::Custom) {
                     if matches!(self.marker, Marker::RParen) {
                         expression = Some(&bytes[index+1..]);
-                        self.marker = Marker::Init;
                         break;
                     } else if matches!(self.marker, Marker::Char) {
                         let name = &bytes[locat..index];
@@ -1308,7 +1307,6 @@ impl Calculator {
                             variable = Some(name);
                             self.environ.variables.insert(key, UserVal::None);
                             expression = Some(&bytes[index+1..]);
-                            self.marker = Marker::Init;
                             break;
                         }
                     } else {
@@ -1368,9 +1366,8 @@ impl Calculator {
                     };
                     let key = String::from_utf8(val.to_vec()).unwrap();
                     if let Some(value) = self.environ.variables.get_mut(&key) {
-                        *value = user_val;
+                        *value = user_val; self.reset();
                         let info = "Custom variable created successfully.".to_owned();
-                        self.state = State::Initial;
                         return Ok(ResVal::Info(info));
                     } else {
                         let err = "Custom variable name not found.".to_owned();
@@ -1385,9 +1382,8 @@ impl Calculator {
                 if let Some(str) = expression {
                     let expr = String::from_utf8(str.to_vec()).unwrap();
                     if let Some(value) = self.environ.functions.get_mut(&name) {
-                        value.expression = expr;
+                        value.expression = expr; self.reset();
                         let info = "Custom function created successfully.".to_owned();
-                        self.state = State::Initial;
                         return Ok(ResVal::Info(info));
                     } else {
                         let err = "Custom function name not found.".to_owned();
