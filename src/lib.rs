@@ -968,11 +968,11 @@ impl Calculator {
                                     },
                                     UserVal::Expr(expr) => {
                                         if self.usecustom.len() == 0 {
-                                            self.locat = index + 1;
+                                            self.locat = index;
                                         } else {
                                             let user = self.usecustom.last_mut().unwrap();
                                             if let UseCustom::Vars(var) = user {
-                                                var.locat = index + 1;
+                                                var.locat = index;
                                             } else {
                                                 let err = "Expected User-Defined Variable".to_owned();
                                                 return Err(CalcError::Custom(err));
