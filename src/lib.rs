@@ -784,7 +784,7 @@ impl Calculator {
 
     fn finish(
         &mut self, expr: &[u8], params: Option<&UserParams>,
-        end_idx: usize, locat: usize,
+        locat: usize, end_idx: usize,
     ) -> Result<ResVal, CalcError> {
         if matches!(self.marker, Marker::Init) {
             return Err(CalcError::EmptyExpression);
@@ -1069,8 +1069,7 @@ impl Calculator {
                                     let pos = param.params.iter().position(|x| x == &key);
                                     let index = pos.ok_or(CalcError::UnknownError)?;
                                     let value = param.args.get(index).ok_or(CalcError::UnknownError)?;
-                                    self.numbers.push(value.clone());
-                                    self.state = State::Operand;
+                                    self.numbers.push(func(value.clone(), &mut scratch, &self.context, index)?);
                                 } else {
                                     return Err(CalcError::UnknownError);
                                 }
