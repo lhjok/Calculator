@@ -1227,8 +1227,7 @@ impl Calculator {
                                 self.apply_unary_minus(&mut func_val);
                                 self.parameter[self.bracket] = None;
                                 self.numbers.push(func_val);
-                                self.def_function = None;
-                            } else if let Some(func) = self.def_function.clone() {
+                            } else if let Some(func) = self.def_function.take() {
                                 if self.parameter[self.bracket] == Some(func.params.len()) {
                                     let user_params: Vec<Float> = func.params.iter()
                                         .map(|_| self.numbers.pop().ok_or(CalcError::StackError))
