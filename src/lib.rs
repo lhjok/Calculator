@@ -15,15 +15,16 @@ use phf::Map;
 enum Marker {
     Init,
     Oper,
+    Fact,
     Const,
     Number,
     NegSub,
     LParen,
-    Custom,
     RParen,
     Comma,
     Char,
-    Fact,
+    Func,
+    Var,
     Sci,
 }
 
@@ -831,8 +832,16 @@ impl Calculator {
                 .ok_or(CalcError::StackError)?;
             self.reset(); Ok(ResVal::Value(result))
         } else {
-            self.marker = Marker::Custom;
-            Ok(ResVal::Finish)
+            match self.usecustom.last().unwrap() {
+                UseCustom::Func(_) => {
+                    self.marker = Marker::Func;
+                    Ok(ResVal::Finish)
+                },
+                UseCustom::Vars(_) => {
+                    self.marker = Marker::Var;
+                    Ok(ResVal::Finish)
+                },
+            }
         }
     }
 
@@ -947,7 +956,7 @@ impl Calculator {
                     } else if ch == b'-' && matches!(self.marker, Marker::Init | Marker::LParen | Marker::Oper | Marker::Comma) {
                         self.marker = Marker::NegSub;
                         self.negstate = NegPos::Record; continue;
-                    } else if !matches!(self.marker, Marker::Number | Marker::RParen | Marker::Const | Marker::Fact | Marker::Char | Marker::Custom) {
+                    } else if !matches!(self.marker, Marker::Number | Marker::RParen | Marker::Const | Marker::Fact | Marker::Char | Marker::Var) {
                         return Err(CalcError::ExpressionError(index+1));
                     }
                     if matches!(self.state, State::Operator | State::Initial) {
@@ -1210,7 +1219,7 @@ impl Calculator {
                                 locat = index + 1;
                                 continue;
                             }
-                            if matches!(self.marker, Marker::Custom) {
+                            if matches!(self.marker, Marker::Func) {
                                 self.operator.pop().ok_or(CalcError::StackError)?;
                                 let mut func_val = self.numbers.pop().ok_or(CalcError::StackError)?;
                                 self.apply_unary_minus(&mut func_val);
