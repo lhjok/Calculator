@@ -793,11 +793,11 @@ impl Calculator {
                         self.numbers.push(val.clone());
                     } else if let UserVal::Expr(expr) = value {
                         if self.usecustom.is_empty() {
-                            self.locat = end_idx;
+                            self.locat += end_idx;
                         } else {
                             let user = self.usecustom.last_mut().unwrap();
                             if let UseCustom::Vars(var) = user {
-                                var.locat = end_idx;
+                                var.locat += end_idx;
                             } else {
                                 let err = "Expected User-Defined Variable".to_owned();
                                 return Err(CalcError::Custom(err));
@@ -843,7 +843,7 @@ impl Calculator {
                     Ok(val) => if let ResVal::Break = val {
                         continue; } else { return Ok(val) },
                     Err(err) => return Err(err),
-                } 
+                }
             } else if self.usecustom.len() > 0 {
                 let custom = self.usecustom.last()
                     .ok_or(CalcError::StackError)?.clone();
@@ -970,11 +970,11 @@ impl Calculator {
                                     self.state = State::Operand;
                                 } else if let UserVal::Expr(expr) = value {
                                     if self.usecustom.is_empty() {
-                                        self.locat = index;
+                                        self.locat += index;
                                     } else {
                                         let user = self.usecustom.last_mut().unwrap();
                                         if let UseCustom::Vars(var) = user {
-                                            var.locat = index;
+                                            var.locat += index;
                                         } else {
                                             let err = "Expected User-Defined Variable".to_owned();
                                             return Err(CalcError::Custom(err));
@@ -1043,11 +1043,11 @@ impl Calculator {
                                     self.numbers.push(func(val.clone(), &mut scratch, &self.context, index)?);
                                 } else if let UserVal::Expr(expr) = value {
                                     if self.usecustom.is_empty() {
-                                        self.locat = index;
+                                        self.locat += index;
                                     } else {
                                         let user = self.usecustom.last_mut().unwrap();
                                         if let UseCustom::Vars(var) = user {
-                                            var.locat = index;
+                                            var.locat += index;
                                         } else {
                                             let err = "Expected User-Defined Variable".to_owned();
                                             return Err(CalcError::Custom(err));
@@ -1106,7 +1106,6 @@ impl Calculator {
                             self.function[target_idx] = (None, Some(func_ptr));
                             self.parameter[target_idx] = Some(1);
                         } else if let Some(func) = self.environ.functions.get(&key) {
-                            println!("parameter: {}", target_idx);
                             self.parameter[target_idx] = Some(1);
                             def_function = Some(func.clone());
                         } else{
@@ -1169,11 +1168,11 @@ impl Calculator {
                                     self.state = State::Operand;
                                 } else if let UserVal::Expr(expr) = value {
                                     if self.usecustom.is_empty() {
-                                        self.locat = index;
+                                        self.locat += index;
                                     } else {
                                         let user = self.usecustom.last_mut().unwrap();
                                         if let UseCustom::Vars(var) = user {
-                                            var.locat = index;
+                                            var.locat += index;
                                         } else {
                                             let err = "Expected User-Defined Variable".to_owned();
                                             return Err(CalcError::Custom(err));
@@ -1226,11 +1225,11 @@ impl Calculator {
                                     let params = UserParams::from(user_params, func.params);
                                     let value = UserFunction::from(params, func.expression);
                                     if self.usecustom.is_empty() {
-                                        self.locat = index;
+                                        self.locat += index;
                                     } else {
                                         let user = self.usecustom.last_mut().unwrap();
                                         if let UseCustom::Func(fun) = user {
-                                            fun.locat = index;
+                                            fun.locat += index;
                                         } else {
                                             let err = "Expected User-Defined Function".to_owned();
                                             return Err(CalcError::Custom(err));
