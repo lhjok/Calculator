@@ -1260,9 +1260,10 @@ impl Calculator {
                                 self.numbers.push(func_val);
                             } else if let Some(func) = self.def_function[self.bracket].take() {
                                 if self.parameter[self.bracket].take() == Some(func.params.len()) {
-                                    let user_params: Vec<Float> = func.params.iter()
+                                    let mut user_params: Vec<Float> = func.params.iter()
                                         .map(|_| self.numbers.pop().ok_or(CalcError::StackError))
                                         .collect::<Result<Vec<Float>, CalcError>>()?;
+                                    user_params.reverse();  // Reverse to match the expected parameter order
                                     let params = UserParams::from(user_params, func.params.clone());
                                     let value = UserFunction::from(params, func.expression.clone());
                                     if self.usecustom.is_empty() {
