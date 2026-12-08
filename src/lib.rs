@@ -1167,7 +1167,6 @@ impl Calculator {
                             } else {
                                 self.marker = Marker::Comma;
                             }
-                            locat = index + 1;
                             continue;
                         }
                     } else if matches!(self.state, State::Operator | State::Initial) {
