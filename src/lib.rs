@@ -359,7 +359,7 @@ pub struct Calculator {
     negative: Vec<NegPos>,
     usecustom: Vec<UseCustom>,
     function: Vec<(Option<MathFn1>, Option<MathFn2>)>,
-    def_function: Option<DefFunction>,
+    def_function: Vec<Option<DefFunction>>,
     parameter: Vec<Option<usize>>,
     numbers: Vec<Float>,
     negstate: NegPos,
@@ -678,9 +678,9 @@ impl Calculator {
             usecustom: Vec::with_capacity(64),
             negative: vec![NegPos::Init; 64],
             function: vec![(None, None); 32],
+            def_function: vec![None; 32],
             parameter: vec![None; 32],
             negstate: NegPos::Init,
-            def_function: None,
             filter: false,
             bracket: 0,
             locat: 0,
@@ -706,6 +706,7 @@ impl Calculator {
 
     /// Resizes and initializes the function and parameter storage vectors to the specified size.
     pub fn set_function_size(&mut self, size: usize) -> &mut Self {
+        self.def_function = vec![None; size.max(32)];
         self.function = vec![(None, None); size.max(32)];
         self.parameter = vec![None; size.max(32)]; self
     }
@@ -718,8 +719,8 @@ impl Calculator {
         self.negative.fill(NegPos::Init);
         self.negstate = NegPos::Init;
         self.marker = Marker::Init;
+        self.def_function.fill(None);
         self.parameter.fill(None);
-        self.def_function = None;
         self.operator.clear();
         self.bracket = 0;
         self.locat = 0;
@@ -775,6 +776,7 @@ impl Calculator {
     fn is_resize_func(&mut self, target_idx: usize) {
         if target_idx >= self.function.len() {
             let len = self.function.len();
+            self.def_function.resize(target_idx+(len/2), None);
             self.function.resize(target_idx+(len/2), (None, None));
             self.parameter.resize(target_idx+(len/2), None);
         }
@@ -1107,18 +1109,17 @@ impl Calculator {
                         self.negstate = NegPos::Init;
                         let name = &bytes[locat..index];
                         let target_idx = self.bracket + 1;
+                        self.is_resize_func(target_idx);
                         let key = String::from_utf8(name.to_vec()).unwrap();
                         if let Some(&func_ptr) = MATH1.get(name) {
-                            self.is_resize_func(target_idx);
                             self.function[target_idx] = (Some(func_ptr), None);
                             self.parameter[target_idx] = Some(1);
                         } else if let Some(&func_ptr) = MATH2.get(name) {
-                            self.is_resize_func(target_idx);
                             self.function[target_idx] = (None, Some(func_ptr));
                             self.parameter[target_idx] = Some(1);
                         } else if let Some(func) = self.environ.functions.get(&key) {
+                            self.def_function[target_idx] = Some(func.clone());
                             self.parameter[target_idx] = Some(1);
-                            self.def_function = Some(func.clone());
                         } else{
                             return Err(CalcError::FunctionUndefined((locat, index)));
                         }
@@ -1225,15 +1226,14 @@ impl Calculator {
                                 self.operator.pop().ok_or(CalcError::StackError)?;
                                 let mut func_val = self.numbers.pop().ok_or(CalcError::StackError)?;
                                 self.apply_unary_minus(&mut func_val);
-                                self.parameter[self.bracket] = None;
                                 self.numbers.push(func_val);
-                            } else if let Some(func) = self.def_function.take() {
-                                if self.parameter[self.bracket] == Some(func.params.len()) {
+                            } else if let Some(func) = self.def_function[self.bracket].take() {
+                                if self.parameter[self.bracket].take() == Some(func.params.len()) {
                                     let user_params: Vec<Float> = func.params.iter()
                                         .map(|_| self.numbers.pop().ok_or(CalcError::StackError))
                                         .collect::<Result<Vec<Float>, CalcError>>()?;
-                                    let params = UserParams::from(user_params, func.params);
-                                    let value = UserFunction::from(params, func.expression);
+                                    let params = UserParams::from(user_params, func.params.clone());
+                                    let value = UserFunction::from(params, func.expression.clone());
                                     if self.usecustom.is_empty() {
                                         self.locat += index;
                                     } else {
@@ -1254,25 +1254,23 @@ impl Calculator {
                                     return Err(CalcError::ParameterError((index+1, err)));
                                 }
                             } else if let Some(func) = self.function[self.bracket].0.take() {
-                                if self.parameter[self.bracket] == Some(1) {
+                                if self.parameter[self.bracket].take() == Some(1) {
                                     self.operator.pop().ok_or(CalcError::StackError)?;
                                     let value = self.numbers.pop().ok_or(CalcError::StackError)?;
                                     let mut func_val = func(value, &mut scratch, &self.context, index)?;
                                     self.apply_unary_minus(&mut func_val);
-                                    self.parameter[self.bracket] = None;
                                     self.numbers.push(func_val);
                                 } else {
                                     let err = "Expecting a parameter".to_owned();
                                     return Err(CalcError::ParameterError((index+1, err)));
                                 }
                             } else if let Some(func) = self.function[self.bracket].1.take() {
-                                if self.parameter[self.bracket] == Some(2) {
+                                if self.parameter[self.bracket].take() == Some(2) {
                                     self.operator.pop().ok_or(CalcError::StackError)?;
                                     let value2 = self.numbers.pop().ok_or(CalcError::StackError)?;
                                     let value1 = self.numbers.pop().ok_or(CalcError::StackError)?;
                                     let mut func_val = func(value1, &value2, &mut scratch, &self.context, index)?;
                                     self.apply_unary_minus(&mut func_val);
-                                    self.parameter[self.bracket] = None;
                                     self.numbers.push(func_val);
                                 } else {
                                     let err = "Expects two parameters".to_owned();
