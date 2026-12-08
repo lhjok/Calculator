@@ -359,6 +359,7 @@ pub struct Calculator {
     negative: Vec<NegPos>,
     usecustom: Vec<UseCustom>,
     function: Vec<(Option<MathFn1>, Option<MathFn2>)>,
+    def_function: Option<DefFunction>,
     parameter: Vec<Option<usize>>,
     numbers: Vec<Float>,
     negstate: NegPos,
@@ -679,6 +680,7 @@ impl Calculator {
             function: vec![(None, None); 32],
             parameter: vec![None; 32],
             negstate: NegPos::Init,
+            def_function: None,
             filter: false,
             bracket: 0,
             locat: 0,
@@ -717,6 +719,7 @@ impl Calculator {
         self.negstate = NegPos::Init;
         self.marker = Marker::Init;
         self.parameter.fill(None);
+        self.def_function = None;
         self.operator.clear();
         self.bracket = 0;
         self.locat = 0;
@@ -894,7 +897,6 @@ impl Calculator {
         let mut locat: usize = 0;
         let mut variable: Option<&[u8]> = None;
         let mut function: Option<&[u8]> = None;
-        let mut def_function: Option<DefFunction> = None;
         let mut expression: Option<&[u8]> = None;
         let mut scratch = Float::new(self.context.prec);
         for (index, &valid) in bytes.iter().enumerate() {
@@ -1116,7 +1118,7 @@ impl Calculator {
                             self.parameter[target_idx] = Some(1);
                         } else if let Some(func) = self.environ.functions.get(&key) {
                             self.parameter[target_idx] = Some(1);
-                            def_function = Some(func.clone());
+                            self.def_function = Some(func.clone());
                         } else{
                             return Err(CalcError::FunctionUndefined((locat, index)));
                         }
@@ -1225,8 +1227,8 @@ impl Calculator {
                                 self.apply_unary_minus(&mut func_val);
                                 self.parameter[self.bracket] = None;
                                 self.numbers.push(func_val);
-                                def_function = None;
-                            } else if let Some(func) = def_function {
+                                self.def_function = None;
+                            } else if let Some(func) = self.def_function.clone() {
                                 if self.parameter[self.bracket] == Some(func.params.len()) {
                                     let user_params: Vec<Float> = func.params.iter()
                                         .map(|_| self.numbers.pop().ok_or(CalcError::StackError))
