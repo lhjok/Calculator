@@ -782,7 +782,10 @@ impl Calculator {
         }
     }
 
-    fn finish(&mut self, expr: &[u8], locat: usize, end_idx: usize) -> Result<ResVal, CalcError> {
+    fn finish(
+        &mut self, expr: &[u8], locat: usize,
+        end_idx: usize, params: Option<&UserParams>,
+    ) -> Result<ResVal, CalcError> {
         if matches!(self.marker, Marker::Init) {
             return Err(CalcError::EmptyExpression);
         } else if matches!(self.marker, Marker::NegSub | Marker::Oper) {
@@ -794,7 +797,17 @@ impl Calculator {
             if matches!(self.marker, Marker::Char) {
                 let name = &expr[locat..end_idx];
                 let key = String::from_utf8(name.to_vec()).unwrap();
-                if let Some(value) = self.environ.variables.get(&key) {
+                if let Some(param) = params {
+                    if param.params.len() == param.args.len() {
+                        let pos = param.params.iter().position(|x| x == &key);
+                        let index = pos.ok_or(CalcError::UnknownError)?;
+                        let value = param.args.get(index).ok_or(CalcError::UnknownError)?;
+                        self.numbers.push(value.clone());
+                        self.state = State::Operand;
+                    } else {
+                        return Err(CalcError::UnknownError);
+                    }
+                } else if let Some(value) = self.environ.variables.get(&key) {
                     if let UserVal::Value(val) = value {
                         self.numbers.push(val.clone());
                     } else if let UserVal::Expr(expr) = value {
@@ -1323,7 +1336,7 @@ impl Calculator {
                         return Err(CalcError::ExpressionError(index+1));
                     }
                 } else {
-                    return self.finish(bytes, locat, index);
+                    return self.finish(bytes, locat, index, params);
                 },
                 ch @ b'P' | ch @ b'Y' | ch @ b'G' | ch @ b'L' | ch @ b'E' => {
                     if matches!(self.state, State::Custom) {
@@ -1408,7 +1421,7 @@ impl Calculator {
                 Err(CalcError::Custom(err))
             }
         } else {
-            self.finish(bytes, locat, bytes.len())
+            self.finish(bytes, locat, bytes.len(), params)
         }
     }
 
