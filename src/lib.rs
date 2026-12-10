@@ -1335,7 +1335,8 @@ impl Calculator {
                             self.bracket -= 1;
                             continue;
                         } else {
-                            return Err(CalcError::UnmatchedParentheses(self.bracket));
+                            let err = "Expected opening parenthesis '('".to_owned();
+                            return Err(CalcError::Custom(err));
                         }
                     } else {
                         return Err(CalcError::ExpressionError(index+1));
@@ -1398,7 +1399,7 @@ impl Calculator {
                         return Err(CalcError::Custom(err));
                     }
                 } else {
-                    let err = "The @ prefix cannot modify variable or function".to_owned();
+                    let err = "Only the $ prefix allows remove operations".to_owned();
                     return Err(CalcError::Custom(err));
                 },
                 ch @ b'P' | ch @ b'Y' | ch @ b'G' | ch @ b'L' | ch @ b'E' => {
