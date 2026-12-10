@@ -1375,14 +1375,14 @@ impl Calculator {
                     let del_name = &bytes[index+1..];
                     let key = String::from_utf8(del_name.to_vec()).unwrap();
                     let del_type = &bytes[locat..index];
-                    if del_type == b"var" {
+                    if matches!(del_type, b"var") {
                         if self.environ.variables.remove(&key).is_some() {
                             let info = format!("Removed variable ${}", key);
                             return Ok(ResVal::Info(info));
                         } else {
                             return Err(CalcError::VariablesUndefined((index+1, bytes.len())));
                         }
-                    } else if del_type == b"fun" {
+                    } else if matches!(del_type, b"fn" | b"fun" | b"func") {
                         if self.environ.functions.remove(&key).is_some() {
                             let info = format!("Removed function ${}()", key);
                             return Ok(ResVal::Info(info));
