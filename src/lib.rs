@@ -813,7 +813,8 @@ impl Calculator {
                         self.numbers.push(value.clone());
                         self.state = State::Operand;
                     } else {
-                        return Err(CalcError::UnknownError);
+                        let err = format!("Expects {} parameters", param.params.len());
+                        return Err(CalcError::ParameterError((end_idx, err)));
                     }
                 } else if let Some(value) = self.environ.variables.get(&key) {
                     if let UserVal::Value(val) = value {
@@ -997,7 +998,8 @@ impl Calculator {
                                     self.numbers.push(value.clone());
                                     self.state = State::Operand;
                                 } else {
-                                    return Err(CalcError::UnknownError);
+                                    let err = format!("Expects {} parameters", param.params.len());
+                                    return Err(CalcError::ParameterError((index+1, err)));
                                 }
                             } else if let Some(value) = self.environ.variables.get(&key) {
                                 if let UserVal::Value(val) = value {
@@ -1080,7 +1082,8 @@ impl Calculator {
                                     let value = param.args.get(index).ok_or(CalcError::UnknownError)?;
                                     self.numbers.push(func(value.clone(), &mut scratch, &self.context, index)?);
                                 } else {
-                                    return Err(CalcError::UnknownError);
+                                    let err = format!("Expects {} parameters", param.params.len());
+                                    return Err(CalcError::ParameterError((index+1, err)));
                                 }
                             } else if let Some(value) = self.environ.variables.get(&key) {
                                 if let UserVal::Value(val) = value {
@@ -1213,7 +1216,8 @@ impl Calculator {
                                     self.numbers.push(value.clone());
                                     self.state = State::Operand;
                                 } else {
-                                    return Err(CalcError::UnknownError);
+                                    let err = format!("Expects {} parameters", param.params.len());
+                                    return Err(CalcError::ParameterError((index+1, err)));
                                 }
                             } else if let Some(value) = self.environ.variables.get(&key) {
                                 if let UserVal::Value(val) = value {
