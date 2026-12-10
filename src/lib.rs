@@ -313,7 +313,7 @@ static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
 };
 
 #[derive(Clone)]
-struct UserParams {
+struct FuncParams {
     args: Vec<Float>,
     params: Vec<String>,
 }
@@ -321,7 +321,7 @@ struct UserParams {
 #[derive(Clone)]
 struct UserFunction {
     locat: usize,
-    params: UserParams,
+    params: FuncParams,
     expression: String,
 }
 
@@ -619,14 +619,14 @@ impl DefFunction {
     }
 }
 
-impl UserParams {
+impl FuncParams {
     fn from(args: Vec<Float>, params: Vec<String>) -> Self {
         Self { args, params }
     }
 }
 
 impl UserFunction {
-    fn from(params: UserParams, expr: String) -> Self {
+    fn from(params: FuncParams, expr: String) -> Self {
         Self {
             locat: 0, params,
             expression: expr,
@@ -785,7 +785,7 @@ impl Calculator {
     }
 
     fn finish(
-        &mut self, expr: &[u8], params: Option<&UserParams>,
+        &mut self, expr: &[u8], params: Option<&FuncParams>,
         locat: usize, end_idx: usize,
     ) -> Result<ResVal, CalcError> {
         if matches!(self.marker, Marker::Init) {
@@ -909,7 +909,7 @@ impl Calculator {
     }
 
     fn parse_scope(
-        &mut self, bytes: &[u8], params: Option<&UserParams>,
+        &mut self, bytes: &[u8], params: Option<&FuncParams>,
     ) -> Result<ResVal, CalcError> {
         let mut locat: usize = 0;
         let mut variable: Option<&[u8]> = None;
@@ -1266,7 +1266,7 @@ impl Calculator {
                                         .map(|_| self.numbers.pop().ok_or(CalcError::StackError))
                                         .collect::<Result<Vec<Float>, CalcError>>()?;
                                     user_params.reverse();  // Reverse to match the expected parameter order
-                                    let params = UserParams::from(user_params, func.params.clone());
+                                    let params = FuncParams::from(user_params, func.params.clone());
                                     let value = UserFunction::from(params, func.expression.clone());
                                     if self.user_custom.is_empty() {
                                         self.locat += index;
