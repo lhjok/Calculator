@@ -45,9 +45,9 @@ enum NegPos {
 
 #[derive(Clone)]
 pub enum ResVal {
+    Finish,
     Value(Float),
     Info(String),
-    Finish,
     Break,
 }
 
@@ -59,7 +59,7 @@ enum UserVal {
 }
 
 #[derive(Clone)]
-enum UseCustom {
+enum UserCustom {
     Vars(UserVariable),
     Func(UserFunction),
 }
@@ -357,12 +357,12 @@ pub struct Calculator {
     operator: Vec<u8>,
     environ: Environment,
     negative: Vec<NegPos>,
-    usecustom: Vec<UseCustom>,
+    user_custom: Vec<UserCustom>,
     function: Vec<(Option<MathFn1>, Option<MathFn2>)>,
     def_function: Vec<Option<DefFunction>>,
     parameter: Vec<Option<usize>>,
     numbers: Vec<Float>,
-    negstate: NegPos,
+    neg_state: NegPos,
     bracket: usize,
     filter: bool,
     state: State,
@@ -675,12 +675,12 @@ impl Calculator {
             context: Context::new(prec),
             numbers: Vec::with_capacity(96),
             operator: Vec::with_capacity(64),
-            usecustom: Vec::with_capacity(64),
+            user_custom: Vec::with_capacity(64),
             negative: vec![NegPos::Init; 64],
             function: vec![(None, None); 32],
             def_function: vec![None; 32],
             parameter: vec![None; 32],
-            negstate: NegPos::Init,
+            neg_state: NegPos::Init,
             filter: false,
             bracket: 0,
             locat: 0,
@@ -701,6 +701,7 @@ impl Calculator {
     /// Pre-allocates capacity for the operator stack to avoid frequent reallocations.
     pub fn set_operator_size(&mut self, size: usize) -> &mut Self {
         self.operator = Vec::with_capacity(size.max(64));
+        self.user_custom = Vec::with_capacity(size.max(64));
         self.negative = vec![NegPos::Init; size.max(64)]; self
     }
 
@@ -713,11 +714,12 @@ impl Calculator {
 
     fn reset(&mut self) {
         self.numbers.clear();
+        self.user_custom.clear();
         self.state = State::Initial;
         self.context.set_disable_max();
         self.function.fill((None, None));
         self.negative.fill(NegPos::Init);
-        self.negstate = NegPos::Init;
+        self.neg_state = NegPos::Init;
         self.marker = Marker::Init;
         self.def_function.fill(None);
         self.parameter.fill(None);
@@ -746,7 +748,7 @@ impl Calculator {
         if let Some(negpos) = self.negative.get(len) {
             if op == b'^' && matches!(negpos, NegPos::Read) {
                 self.negative[len] = NegPos::Init;
-                self.negstate = NegPos::Init;
+                self.neg_state = NegPos::Init;
                 value.neg_assign();
             }
         }
@@ -790,7 +792,7 @@ impl Calculator {
             return Err(CalcError::EmptyExpression);
         } else if matches!(self.marker, Marker::NegSub | Marker::Oper) {
             return Err(CalcError::ExpressionError(end_idx));
-        } else if self.bracket > 0 && self.usecustom.is_empty() {
+        } else if self.bracket > 0 && self.user_custom.is_empty() {
             return Err(CalcError::UnmatchedParentheses(self.bracket));
         }
         if matches!(self.state, State::Operator | State::Initial) {
@@ -811,11 +813,11 @@ impl Calculator {
                     if let UserVal::Value(val) = value {
                         self.numbers.push(val.clone());
                     } else if let UserVal::Expr(expr) = value {
-                        if self.usecustom.is_empty() {
+                        if self.user_custom.is_empty() {
                             self.locat += end_idx;
                         } else {
-                            let user = self.usecustom.last_mut().unwrap();
-                            if let UseCustom::Vars(var) = user {
+                            let user = self.user_custom.last_mut().unwrap();
+                            if let UserCustom::Vars(var) = user {
                                 var.locat += end_idx;
                             } else {
                                 let err = "Expected User-Defined Variable".to_owned();
@@ -823,7 +825,7 @@ impl Calculator {
                             }
                         }
                         let value = UserVariable::from(expr.clone());
-                        self.usecustom.push(UseCustom::Vars(value));
+                        self.user_custom.push(UserCustom::Vars(value));
                         self.state = State::Initial;
                         self.marker = Marker::Init;
                         return Ok(ResVal::Break);
@@ -845,17 +847,17 @@ impl Calculator {
                 self.numbers.push(value);
             }
         }
-        if self.usecustom.is_empty() {
+        if self.user_custom.is_empty() {
             let result = self.numbers.pop()
                 .ok_or(CalcError::StackError)?;
             self.reset(); Ok(ResVal::Value(result))
         } else {
-            match self.usecustom.last().unwrap() {
-                UseCustom::Func(_) => {
+            match self.user_custom.last().unwrap() {
+                UserCustom::Func(_) => {
                     self.marker = Marker::Func;
                     Ok(ResVal::Finish)
                 },
-                UseCustom::Vars(_) => {
+                UserCustom::Vars(_) => {
                     self.marker = Marker::Var;
                     Ok(ResVal::Finish)
                 },
@@ -865,37 +867,37 @@ impl Calculator {
 
     fn parse(&mut self, bytes: &[u8]) -> Result<ResVal, CalcError> {
         loop {
-            if self.usecustom.is_empty() {
+            if self.user_custom.is_empty() {
                 match self.parse_scope(&bytes[self.locat..], None) {
                     Ok(val) => if let ResVal::Break = val {
                         continue; } else { return Ok(val) },
                     Err(err) => return Err(err),
                 }
-            } else if self.usecustom.len() > 0 {
-                let custom = self.usecustom.last()
+            } else if self.user_custom.len() > 0 {
+                let custom = self.user_custom.last()
                     .ok_or(CalcError::StackError)?.clone();
                 match custom {
-                    UseCustom::Func(func) => {
+                    UserCustom::Func(func) => {
                         let expression: &[u8] = func.expression.as_ref();
                         let bytes = &expression[func.locat..];
                         match self.parse_scope(bytes, Some(&func.params)) {
                             Ok(val) => if let ResVal::Break = val {
                                 continue;
                             } else if let ResVal::Finish = val {
-                                self.usecustom.pop();
+                                self.user_custom.pop();
                                 continue;
                             },
                             Err(err) => return Err(err),
                         }
                     },
-                    UseCustom::Vars(var) => {
+                    UserCustom::Vars(var) => {
                         let expression: &[u8] = var.expression.as_ref();
                         let bytes = &expression[var.locat..];
                         match self.parse_scope(bytes, None) {
                             Ok(val) => if let ResVal::Break = val {
                                 continue;
                             } else if let ResVal::Finish = val {
-                                self.usecustom.pop();
+                                self.user_custom.pop();
                                 continue;
                             },
                             Err(err) => return Err(err),
@@ -972,7 +974,7 @@ impl Calculator {
                         return Err(CalcError::InvalidNumber((locat, index)));
                     } else if ch == b'-' && matches!(self.marker, Marker::Init | Marker::LParen | Marker::Oper | Marker::Comma) {
                         self.marker = Marker::NegSub;
-                        self.negstate = NegPos::Record; continue;
+                        self.neg_state = NegPos::Record; continue;
                     } else if !matches!(self.marker, Marker::Number | Marker::RParen | Marker::Const | Marker::Fact | Marker::Char | Marker::Var) {
                         return Err(CalcError::ExpressionError(index+1));
                     }
@@ -995,11 +997,11 @@ impl Calculator {
                                     self.numbers.push(val.clone());
                                     self.state = State::Operand;
                                 } else if let UserVal::Expr(expr) = value {
-                                    if self.usecustom.is_empty() {
+                                    if self.user_custom.is_empty() {
                                         self.locat += index;
                                     } else {
-                                        let user = self.usecustom.last_mut().unwrap();
-                                        if let UseCustom::Vars(var) = user {
+                                        let user = self.user_custom.last_mut().unwrap();
+                                        if let UserCustom::Vars(var) = user {
                                             var.locat += index;
                                         } else {
                                             let err = "Expected User-Defined Variable".to_owned();
@@ -1007,7 +1009,7 @@ impl Calculator {
                                         }
                                     }
                                     let value = UserVariable::from(expr.clone());
-                                    self.usecustom.push(UseCustom::Vars(value));
+                                    self.user_custom.push(UserCustom::Vars(value));
                                     self.state = State::Initial;
                                     self.marker = Marker::Init;
                                     return Ok(ResVal::Break);
@@ -1016,12 +1018,12 @@ impl Calculator {
                                 return Err(CalcError::VariablesUndefined((locat, index)));
                             }
                         } else if matches!(self.marker, Marker::Number) {
-                            if ch == b'^' && matches!(self.negstate, NegPos::Record) {
+                            if ch == b'^' && matches!(self.neg_state, NegPos::Record) {
                                 self.is_resize_neg(self.operator.len());
                                 self.negative[self.operator.len()] = NegPos::Read;
-                                self.negstate = NegPos::Read; locat += 1;
-                            } else if !matches!(self.negstate, NegPos::Read) {
-                                self.negstate = NegPos::Init;
+                                self.neg_state = NegPos::Read; locat += 1;
+                            } else if !matches!(self.neg_state, NegPos::Read) {
+                                self.neg_state = NegPos::Init;
                             }
                             let ctx = &self.context;
                             self.numbers.push(extract(bytes, ctx, locat, index)?);
@@ -1077,11 +1079,11 @@ impl Calculator {
                                 if let UserVal::Value(val) = value {
                                     self.numbers.push(func(val.clone(), &mut scratch, &self.context, index)?);
                                 } else if let UserVal::Expr(expr) = value {
-                                    if self.usecustom.is_empty() {
+                                    if self.user_custom.is_empty() {
                                         self.locat += index;
                                     } else {
-                                        let user = self.usecustom.last_mut().unwrap();
-                                        if let UseCustom::Vars(var) = user {
+                                        let user = self.user_custom.last_mut().unwrap();
+                                        if let UserCustom::Vars(var) = user {
                                             var.locat += index;
                                         } else {
                                             let err = "Expected User-Defined Variable".to_owned();
@@ -1089,7 +1091,7 @@ impl Calculator {
                                         }
                                     }
                                     let value = UserVariable::from(expr.clone());
-                                    self.usecustom.push(UseCustom::Vars(value));
+                                    self.user_custom.push(UserCustom::Vars(value));
                                     self.state = State::Initial;
                                     self.marker = Marker::Init;
                                     return Ok(ResVal::Break);
@@ -1128,7 +1130,7 @@ impl Calculator {
                             return Err(CalcError::ExpressionError(index+1));
                         }
                     } else if matches!(self.marker, Marker::Char) {
-                        self.negstate = NegPos::Init;
+                        self.neg_state = NegPos::Init;
                         let name = &bytes[locat..index];
                         let target_idx = self.bracket + 1;
                         self.is_resize_func(target_idx);
@@ -1151,7 +1153,7 @@ impl Calculator {
                     } else if matches!(self.marker, Marker::NegSub) {
                         self.is_resize_neg(self.operator.len());
                         self.negative[self.operator.len()] = NegPos::Record;
-                        self.negstate = NegPos::Init;
+                        self.neg_state = NegPos::Init;
                     } else if matches!(self.marker, Marker::Number | Marker::Sci) {
                         let ctx = &self.context;
                         self.numbers.push(extract(bytes, ctx, locat, index)?);
@@ -1210,11 +1212,11 @@ impl Calculator {
                                     self.numbers.push(val.clone());
                                     self.state = State::Operand;
                                 } else if let UserVal::Expr(expr) = value {
-                                    if self.usecustom.is_empty() {
+                                    if self.user_custom.is_empty() {
                                         self.locat += index;
                                     } else {
-                                        let user = self.usecustom.last_mut().unwrap();
-                                        if let UseCustom::Vars(var) = user {
+                                        let user = self.user_custom.last_mut().unwrap();
+                                        if let UserCustom::Vars(var) = user {
                                             var.locat += index;
                                         } else {
                                             let err = "Expected User-Defined Variable".to_owned();
@@ -1222,7 +1224,7 @@ impl Calculator {
                                         }
                                     }
                                     let value = UserVariable::from(expr.clone());
-                                    self.usecustom.push(UseCustom::Vars(value));
+                                    self.user_custom.push(UserCustom::Vars(value));
                                     self.state = State::Initial;
                                     self.marker = Marker::Init;
                                     return Ok(ResVal::Break);
@@ -1266,18 +1268,18 @@ impl Calculator {
                                     user_params.reverse();  // Reverse to match the expected parameter order
                                     let params = UserParams::from(user_params, func.params.clone());
                                     let value = UserFunction::from(params, func.expression.clone());
-                                    if self.usecustom.is_empty() {
+                                    if self.user_custom.is_empty() {
                                         self.locat += index;
                                     } else {
-                                        let user = self.usecustom.last_mut().unwrap();
-                                        if let UseCustom::Func(fun) = user {
+                                        let user = self.user_custom.last_mut().unwrap();
+                                        if let UserCustom::Func(fun) = user {
                                             fun.locat += index;
                                         } else {
                                             let err = "Expected User-Defined Function".to_owned();
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
-                                    self.usecustom.push(UseCustom::Func(value));
+                                    self.user_custom.push(UserCustom::Func(value));
                                     self.state = State::Initial;
                                     self.marker = Marker::Init;
                                     return Ok(ResVal::Break);
