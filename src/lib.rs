@@ -64,6 +64,12 @@ enum UserCustom {
     Func(UserFunction),
 }
 
+#[derive(Clone)]
+enum Action {
+    Insert,
+    Modify,
+}
+
 #[derive(Clone, Debug)]
 pub enum CalcError {
     /// Division by zero or modulo by zero.
@@ -915,6 +921,7 @@ impl Calculator {
         let mut variable: Option<&[u8]> = None;
         let mut function: Option<&[u8]> = None;
         let mut expression: Option<&[u8]> = None;
+        let mut action: Action = Action::Insert;
         let mut scratch = Float::new(self.context.prec);
         for (index, &valid) in bytes.iter().enumerate() {
             match valid {
@@ -1116,7 +1123,8 @@ impl Calculator {
                         if matches!(self.marker, Marker::Char) {
                             let name = &bytes[locat..index];
                             let key = String::from_utf8(name.to_vec()).unwrap();
-                            if self.environ.functions.get(&key).is_some() {
+                            let find = self.environ.functions.get(&key).is_some();
+                            if matches!(action, Action::Insert) && find {
                                 let err = "Function name already exists.".to_owned();
                                 return Err(CalcError::Custom(err));
                             } else {
@@ -1329,13 +1337,15 @@ impl Calculator {
                         return Err(CalcError::ExpressionError(index+1));
                     }
                 },
-                b'@' | b'$' => {
-                    if matches!(self.marker, Marker::Init) {
-                        self.state = State::Custom;
-                        locat = index + 1; continue;
-                    } else {
+                ch @ b'@' | ch @ b'$' => {
+                    if !matches!(self.marker, Marker::Init) {
                         let err = "Custom prefix must be empty".to_owned();
                         return Err(CalcError::Custom(err));
+                    } else {
+                        self.state = State::Custom;
+                        if ch == b'$' { action = Action::Modify };
+                        locat = index + 1;
+                        continue;
                     }
                 },
                 b'=' => if matches!(self.state, State::Custom) {
@@ -1345,7 +1355,8 @@ impl Calculator {
                     } else if matches!(self.marker, Marker::Char) {
                         let name = &bytes[locat..index];
                         let key = String::from_utf8(name.to_vec()).unwrap();
-                        if self.environ.variables.get(&key).is_some() {
+                        let find = self.environ.functions.get(&key).is_some();
+                        if matches!(action, Action::Insert) && find {
                             let err = "Variable name already exists.".to_owned();
                             return Err(CalcError::Custom(err));
                         } else {
@@ -1359,6 +1370,32 @@ impl Calculator {
                     }
                 } else {
                     return self.finish(bytes, params, locat, index);
+                },
+                b':' => if matches!(action, Action::Modify) {
+                    let del_name = &bytes[index+1..];
+                    let key = String::from_utf8(del_name.to_vec()).unwrap();
+                    let del_type = &bytes[locat..index];
+                    if del_type == b"var" {
+                        if self.environ.variables.remove(&key).is_some() {
+                            let info = format!("Removed variable ${}", key);
+                            return Ok(ResVal::Info(info));
+                        } else {
+                            return Err(CalcError::VariablesUndefined((index+1, bytes.len())));
+                        }
+                    } else if del_type == b"fun" {
+                        if self.environ.functions.remove(&key).is_some() {
+                            let info = format!("Removed function ${}()", key);
+                            return Ok(ResVal::Info(info));
+                        } else {
+                            return Err(CalcError::FunctionUndefined((index+1, bytes.len())));
+                        }
+                    } else {
+                        let err = "Undefined deletion type".to_owned();
+                        return Err(CalcError::Custom(err));
+                    }
+                } else {
+                    let err = "The @ prefix cannot modify variable or function".to_owned();
+                    return Err(CalcError::Custom(err));
                 },
                 ch @ b'P' | ch @ b'Y' | ch @ b'G' | ch @ b'L' | ch @ b'E' => {
                     if matches!(self.state, State::Custom) {
