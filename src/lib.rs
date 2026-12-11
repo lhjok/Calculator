@@ -1431,14 +1431,14 @@ impl Calculator {
                     if matches!(del_type, b"var") {
                         if self.environ.variables.remove(&key).is_some() {
                             let info = format!("Removed variable ${}", key);
-                            return Ok(ResVal::Info(info));
+                            self.reset(); return Ok(ResVal::Info(info));
                         } else {
                             return Err(CalcError::VariablesUndefined((index+1, bytes.len())));
                         }
                     } else if matches!(del_type, b"fn" | b"fun" | b"func") {
                         if self.environ.functions.remove(&key).is_some() {
                             let info = format!("Removed function ${}()", key);
-                            return Ok(ResVal::Info(info));
+                            self.reset(); return Ok(ResVal::Info(info));
                         } else {
                             return Err(CalcError::FunctionUndefined((index+1, bytes.len())));
                         }
