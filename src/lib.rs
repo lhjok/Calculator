@@ -874,32 +874,59 @@ impl Calculator {
     }
 
     fn parse(&mut self, bytes: &[u8]) -> Result<ResVal, CalcError> {
-        let mut verify: Option<(&'static str, String)> = None;
+        let mut verify: Option<String> = None;
+        let mut info: Option<(&'static str, String)> = None;
         loop {
             if self.user_custom.is_empty() {
                 let owned: Vec<u8>;
-                let bytes: &[u8] = if let None = verify {
-                    &bytes[self.locat..]
-                } else {
-                    owned = verify.clone().unwrap().1.into_bytes();
+                let bytes: &[u8] = if verify.is_some() {
+                    let is_func: Vec<String> = verify.clone().unwrap()
+                        .split('|').map(str::to_string).collect();
+                    owned = if is_func.len() == 2 {
+                        is_func[1].clone().into_bytes()
+                    } else { is_func[0].clone().into_bytes() };
                     owned.as_ref()
+                } else {
+                    &bytes[self.locat..]
                 };
                 match self.parse_scope(bytes, None) {
                     Ok(value) => match value {
-                        ResVal::Break => continue,
-                        ResVal::Verify(val) => {
-                            verify = Some(val);
+                        ResVal::Break => if verify.is_some() {
+                            verify = None;
                             continue;
                         },
-                        _ => if let Some(e) = verify {
+                        ResVal::Verify(val) => {
+                            verify = Some(val.1.clone());
+                            info = Some(val);
+                            continue;
+                        },
+                        _ => if let Some(v) = info {
                             let s = "created and validated:";
-                            let info = format!("Custom {} {} {}", e.0, s, e.1);
+                            let is_func: Vec<String> = v.1.split('|')
+                                .map(str::to_string).collect();
+                            let name = if is_func.len() == 2 {
+                                is_func[1].to_owned()
+                            } else { is_func[0].to_owned() };
+                            let info = format!("Custom {} {} {}", v.0, s, name);
                             return Ok(ResVal::Info(info));
                         } else {
                             return Ok(value);
                         },
                     },
-                    Err(err) => return Err(err),
+                    Err(err) => if info.is_some() {
+                        let info = info.clone().unwrap();
+                        if info.0 == "variable" {
+                            self.environ.variables.remove(&info.1);
+                            return Err(err);
+                        } else if info.0 == "function" {
+                            let func: Vec<String> = info.1.split('|')
+                                .map(str::to_string).collect();
+                            self.environ.functions.remove(&func[0]);
+                            return Err(err);
+                        }
+                    } else {
+                        return Err(err);
+                    },
                 }
             } else if self.user_custom.len() > 0 {
                 let custom = self.user_custom.last()
@@ -1490,13 +1517,15 @@ impl Calculator {
                     let exprs: Vec<String> = func.split(|&b| b == b'|')
                         .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()).collect();
                     if exprs.len() != 2 {
+                        self.environ.functions.remove(&name);
                         let err = "Custom functions require a verification case.";
                         return Err(CalcError::Custom(err));
                     }
                     let (expr, info) = (exprs[0].to_owned(), exprs[1].to_owned());
                     if let Some(value) = self.environ.functions.get_mut(&name) {
                         value.expression = expr; self.reset();
-                        return Ok(ResVal::Verify(("function", info)));
+                        let name_info = format!("{}|{}", name, info);
+                        return Ok(ResVal::Verify(("function", name_info)));
                     } else {
                         let err = "Custom function name not found.";
                         return Err(CalcError::Custom(err));

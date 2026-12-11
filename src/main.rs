@@ -174,6 +174,9 @@ fn handle_key(
                             } else { Some(Message::Func(String::from("l"))) },
                             _ => Some(Message::Func(ch.to_string())),
                         }},
+                        '\\' => if modi.shift() {
+                            Some(Message::Func(String::from("|")))
+                        } else { Some(Message::Func(String::from("\\"))) },
                         ',' => Some(Message::Func(String::from(","))),
                         '=' => if modi.shift() {
                             Some(operator(String::from("+")))
