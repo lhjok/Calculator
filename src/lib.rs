@@ -911,7 +911,7 @@ impl Calculator {
                             continue;
                         },
                         _ => if let Some(v) = info {
-                            let s = "created and validated:";
+                            let s = "stored and validated:";
                             let is_func: Vec<String> = v.1.split('|')
                                 .map(str::to_string).collect();
                             let name = if is_func.len() == 2 {
