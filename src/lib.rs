@@ -47,6 +47,7 @@ enum NegPos {
 pub enum ResVal {
     Finish,
     Value(Float),
+    Verify((&'static str, String)),
     Info(String),
     Break,
 }
@@ -77,7 +78,7 @@ pub enum CalcError {
     /// An internal engine error that shouldn't normally be reached.
     UnknownError,
     /// A generic container for custom error strings.
-    Custom(String),
+    Custom(&'static str),
     /// The character is not recognized as a valid operator or command.
     UnknownOperator,
     /// General syntax or structural error in the expression (e.g., unexpected token or missing operand).
@@ -461,7 +462,7 @@ impl FloatExt for Float {
     fn to_round(&self, digits: Option<u32>) -> Result<String, CalcError> {
         if let Some(precision) = digits {
             if precision < 1 || precision > 10000 {
-                let err = String::from("Set Precision: ≥ 1 and < 10000");
+                let err = "Set Precision: ≥ 1 and < 10000";
                 return Err(CalcError::Custom(err));
             }
         }
@@ -827,7 +828,7 @@ impl Calculator {
                             if let UserCustom::Vars(var) = user {
                                 var.locat += end_idx;
                             } else {
-                                let err = "Expected User-Defined Variable".to_owned();
+                                let err = "Expected User-Defined Variable";
                                 return Err(CalcError::Custom(err));
                             }
                         }
@@ -873,11 +874,31 @@ impl Calculator {
     }
 
     fn parse(&mut self, bytes: &[u8]) -> Result<ResVal, CalcError> {
+        let mut verify: Option<(&'static str, String)> = None;
         loop {
             if self.user_custom.is_empty() {
-                match self.parse_scope(&bytes[self.locat..], None) {
-                    Ok(val) => if let ResVal::Break = val {
-                        continue; } else { return Ok(val) },
+                let owned: Vec<u8>;
+                let bytes: &[u8] = if let None = verify {
+                    &bytes[self.locat..]
+                } else {
+                    owned = verify.clone().unwrap().1.into_bytes();
+                    owned.as_ref()
+                };
+                match self.parse_scope(bytes, None) {
+                    Ok(value) => match value {
+                        ResVal::Break => continue,
+                        ResVal::Verify(val) => {
+                            verify = Some(val);
+                            continue;
+                        },
+                        _ => if let Some(e) = verify {
+                            let s = "created and validated:";
+                            let info = format!("Custom {} {} {}", e.0, s, e.1);
+                            return Ok(ResVal::Info(info));
+                        } else {
+                            return Ok(value);
+                        },
+                    },
                     Err(err) => return Err(err),
                 }
             } else if self.user_custom.len() > 0 {
@@ -941,7 +962,7 @@ impl Calculator {
                 ch @ b'a'..=b'z' | ch @ b'_' => {
                     if matches!(self.state, State::Custom) {
                         if matches!(self.marker, Marker::Number) {
-                            let err = "Names cannot start with a number".to_owned();
+                            let err = "Names cannot start with a number";
                             return Err(CalcError::Custom(err));
                         } else {
                             self.marker = Marker::Char;
@@ -974,7 +995,7 @@ impl Calculator {
                 },
                 ch @ b'+' | ch @ b'-' | ch @ b'*' | ch @ b'/' | ch @ b'%' | ch @ b'^' => {
                     if matches!(self.state, State::Custom) {
-                        let err = "Custom name conflicts with operator.".to_owned();
+                        let err = "Custom name conflicts with operator.";
                         return Err(CalcError::Custom(err));
                     } else if (ch == b'-' || ch == b'+') && matches!(self.marker, Marker::Sci) {
                         self.marker = Marker::Number; continue;
@@ -1013,7 +1034,7 @@ impl Calculator {
                                         if let UserCustom::Vars(var) = user {
                                             var.locat += index;
                                         } else {
-                                            let err = "Expected User-Defined Variable".to_owned();
+                                            let err = "Expected User-Defined Variable";
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
@@ -1066,7 +1087,7 @@ impl Calculator {
                 b'!' => {
                     let func = MATH1.get(b"fac").unwrap();
                     if matches!(self.state, State::Custom) {
-                        let err = "Custom name conflicts with factorial symbol.".to_owned();
+                        let err = "Custom name conflicts with factorial symbol.";
                         return Err(CalcError::Custom(err));
                     } else if matches!(self.state, State::Operand) {
                         let value = self.numbers.pop().ok_or(CalcError::StackError)?;
@@ -1096,7 +1117,7 @@ impl Calculator {
                                         if let UserCustom::Vars(var) = user {
                                             var.locat += index;
                                         } else {
-                                            let err = "Expected User-Defined Variable".to_owned();
+                                            let err = "Expected User-Defined Variable";
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
@@ -1128,7 +1149,7 @@ impl Calculator {
                             let key = String::from_utf8(name.to_vec()).unwrap();
                             let find = self.environ.functions.get(&key).is_some();
                             if matches!(action, Action::Insert) && find {
-                                let err = "Function name already exists.".to_owned();
+                                let err = "Function name already exists.";
                                 return Err(CalcError::Custom(err));
                             } else {
                                 function = Some(name);
@@ -1180,7 +1201,7 @@ impl Calculator {
                 ch @ b')' | ch @ b',' => {
                     if matches!(self.state, State::Custom) {
                         if matches!(self.marker, Marker::Number) {
-                            let err = "Parameters cannot start with a number".to_owned();
+                            let err = "Parameters cannot start with a number";
                             return Err(CalcError::Custom(err));
                         } else {
                             if ch == b')' {
@@ -1192,11 +1213,11 @@ impl Calculator {
                                         .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()).collect();
                                         self.marker = Marker::RParen;
                                     } else {
-                                        let err = "Custom function name not found.".to_owned();
+                                        let err = "Custom function name not found.";
                                         return Err(CalcError::Custom(err));
                                     }
                                 } else {
-                                    let err = "Invalid custom expression.".to_owned();
+                                    let err = "Invalid custom expression.";
                                     return Err(CalcError::Custom(err));
                                 }
                             } else {
@@ -1231,7 +1252,7 @@ impl Calculator {
                                         if let UserCustom::Vars(var) = user {
                                             var.locat += index;
                                         } else {
-                                            let err = "Expected User-Defined Variable".to_owned();
+                                            let err = "Expected User-Defined Variable";
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
@@ -1287,7 +1308,7 @@ impl Calculator {
                                         if let UserCustom::Func(fun) = user {
                                             fun.locat += index;
                                         } else {
-                                            let err = "Expected User-Defined Function".to_owned();
+                                            let err = "Expected User-Defined Function";
                                             return Err(CalcError::Custom(err));
                                         }
                                     }
@@ -1335,7 +1356,7 @@ impl Calculator {
                             self.bracket -= 1;
                             continue;
                         } else {
-                            let err = "Expected opening parenthesis '('".to_owned();
+                            let err = "Expected opening parenthesis '('";
                             return Err(CalcError::Custom(err));
                         }
                     } else {
@@ -1344,7 +1365,7 @@ impl Calculator {
                 },
                 ch @ b'@' | ch @ b'$' => {
                     if !matches!(self.marker, Marker::Init) {
-                        let err = "Custom prefix must be empty".to_owned();
+                        let err = "Custom prefix must be empty";
                         return Err(CalcError::Custom(err));
                     } else {
                         self.state = State::Custom;
@@ -1362,7 +1383,7 @@ impl Calculator {
                         let key = String::from_utf8(name.to_vec()).unwrap();
                         let find = self.environ.functions.get(&key).is_some();
                         if matches!(action, Action::Insert) && find {
-                            let err = "Variable name already exists.".to_owned();
+                            let err = "Variable name already exists.";
                             return Err(CalcError::Custom(err));
                         } else {
                             variable = Some(name);
@@ -1395,16 +1416,16 @@ impl Calculator {
                             return Err(CalcError::FunctionUndefined((index+1, bytes.len())));
                         }
                     } else {
-                        let err = "Undefined deletion type".to_owned();
+                        let err = "Undefined deletion type";
                         return Err(CalcError::Custom(err));
                     }
                 } else {
-                    let err = "Only the $ prefix allows remove operations".to_owned();
+                    let err = "Only the $ prefix allows remove operations";
                     return Err(CalcError::Custom(err));
                 },
                 ch @ b'P' | ch @ b'Y' | ch @ b'G' | ch @ b'L' | ch @ b'E' => {
                     if matches!(self.state, State::Custom) {
-                        let err = "Custom name conflict with constants.".to_owned();
+                        let err = "Custom name conflict with constants.";
                         return Err(CalcError::Custom(err));
                     } else if matches!(self.marker, Marker::RParen | Marker::Const | Marker::Fact) {
                         self.eval_power_first()?;
@@ -1441,47 +1462,51 @@ impl Calculator {
         }
         if matches!(self.state, State::Custom) {
             if let None = expression {
-                let err = "Invalid custom expression.".to_owned();
+                let err = "Invalid custom expression.";
                 Err(CalcError::Custom(err))
-            } else if let Some(val) = variable {
-                if let Some(str) = expression {
+            } else if let Some(name) = variable {
+                if let Some(var) = expression {
                     let ctx = &self.context;
-                    let expr = String::from_utf8(str.to_vec()).unwrap();
-                    let user_val = match extract(str, ctx, 0, str.len()) {
+                    let expr = String::from_utf8(var.to_vec()).unwrap();
+                    let user_val = match extract(var, ctx, 0, var.len()) {
                         Ok(val) => UserVal::Value(val),
                         Err(_) => UserVal::Expr(expr),
                     };
-                    let key = String::from_utf8(val.to_vec()).unwrap();
+                    let key = String::from_utf8(name.to_vec()).unwrap();
                     if let Some(value) = self.environ.variables.get_mut(&key) {
                         *value = user_val; self.reset();
-                        let info = "Custom variable created successfully.".to_owned();
-                        return Ok(ResVal::Info(info));
+                        return Ok(ResVal::Verify(("variable", key)));
                     } else {
-                        let err = "Custom variable name not found.".to_owned();
+                        let err = "Custom variable name not found.";
                         return Err(CalcError::Custom(err));
                     }
                 } else {
-                    let err = "Invalid custom expression.".to_owned();
+                    let err = "Invalid custom expression.";
                     return Err(CalcError::Custom(err));
                 }
             } else if let Some(name) = function {
                 let name = String::from_utf8(name.to_vec()).unwrap();
-                if let Some(str) = expression {
-                    let expr = String::from_utf8(str.to_vec()).unwrap();
+                if let Some(func) = expression {
+                    let exprs: Vec<String> = func.split(|&b| b == b'|')
+                        .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()).collect();
+                    if exprs.len() != 2 {
+                        let err = "Custom functions require a verification case.";
+                        return Err(CalcError::Custom(err));
+                    }
+                    let (expr, info) = (exprs[0].to_owned(), exprs[1].to_owned());
                     if let Some(value) = self.environ.functions.get_mut(&name) {
                         value.expression = expr; self.reset();
-                        let info = "Custom function created successfully.".to_owned();
-                        return Ok(ResVal::Info(info));
+                        return Ok(ResVal::Verify(("function", info)));
                     } else {
-                        let err = "Custom function name not found.".to_owned();
+                        let err = "Custom function name not found.";
                         return Err(CalcError::Custom(err));
                     }
                 } else {
-                    let err = "Invalid custom expression.".to_owned();
+                    let err = "Invalid custom expression.";
                     return Err(CalcError::Custom(err));
                 }
             } else {
-                let err = "Invalid custom expression.".to_owned();
+                let err = "Invalid custom expression.";
                 Err(CalcError::Custom(err))
             }
         } else {
