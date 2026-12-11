@@ -762,16 +762,12 @@ impl Calculator {
     }
 
     fn eval_power_first(&mut self) -> Result<(), CalcError> {
-        while let Some(operator) = self.operator.last() {
-            if operator.priority()? == 3 {
-                if let Some(op) = self.operator.pop() {
-                    let mut value = op.computing(self)?;
-                    self.apply_power_negation(op, &mut value);
-                    self.numbers.push(value);
-                }
-            } else {
-                return Ok(());
-            }
+        while let Some(op) = self.operator.last() {
+            if op.priority()? < 3 { break; }
+            let op = self.operator.pop().unwrap();
+            let mut value = op.computing(self)?;
+            self.apply_power_negation(op, &mut value);
+            self.numbers.push(value);
         } Ok(())
     }
 
@@ -862,7 +858,7 @@ impl Calculator {
                 return Err(CalcError::ExpressionError(end_idx));
             }
         }
-        while !self.operator.is_empty() && self.operator.last() != Some(&b'(') {
+        while self.operator.last().is_some_and(|&op| op != b'(') {
             if let Some(op) = self.operator.pop() {
                 let mut value = op.computing(self)?;
                 self.apply_power_negation(op, &mut value);
@@ -1069,21 +1065,15 @@ impl Calculator {
                             return Err(CalcError::UnknownError);
                         }
                     }
-                    while !self.operator.is_empty() && self.operator.last() != Some(&b'(') {
-                        let mut curr_operator = ch.priority()?;
-                        let operator = self.operator.last().unwrap();
-                        let prev_operator = operator.priority()?;
-                        if prev_operator == 3 && curr_operator == 3 {
-                            curr_operator += 1; }
-                        if prev_operator >= curr_operator {
-                            if let Some(op) = self.operator.pop() {
-                                let mut value = op.computing(self)?;
-                                self.apply_power_negation(op, &mut value);
-                                self.numbers.push(value);
-                            }
-                        } else {
-                            break;
-                        }
+                    while self.operator.last().is_some_and(|&op| op != b'(') {
+                        let mut curr_prec = ch.priority()?;
+                        let prev_prec = self.operator.last().unwrap().priority()?;
+                        if prev_prec == 3 && curr_prec == 3 { curr_prec += 1; }
+                        if prev_prec < curr_prec { break; }
+                        let op = self.operator.pop().unwrap();
+                        let mut value = op.computing(self)?;
+                        self.apply_power_negation(op, &mut value);
+                        self.numbers.push(value);
                     }
                     self.operator.push(ch);
                     self.state = State::Operator;
