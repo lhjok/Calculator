@@ -1535,7 +1535,7 @@ impl Calculator {
                     return Err(CalcError::Custom(err));
                 }
             } else {
-                let err = "Invalid custom expression.";
+                let err = "Undeclared variable or function";
                 Err(CalcError::Custom(err))
             }
         } else {
