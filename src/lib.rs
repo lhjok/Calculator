@@ -93,7 +93,7 @@ pub enum CalcError {
     UndefinedVariable((usize, usize)),
     /// Failed to parse a string literal into a valid floating-point number.
     InvalidNumber((usize, usize)),
-    /// The character is not a recognized operator.
+    /// The character is not a recognized symbol.
     UndefinedSymbol(usize),
     /// Provided string is empty or contains only whitespace.
     EmptyExpression,
@@ -111,11 +111,11 @@ impl Display for CalcError {
             CalcError::BeyondAccuracy => write!(f, "Beyond Accuracy"),
             CalcError::UnknownOperator => write!(f, "Unknown Operator"),
             CalcError::DomainError((locat, error)) => write!(f, "{} Column {}", error, locat),
-            CalcError::SyntaxError(locat) => write!(f, "Expression Error: Column {}", locat),
+            CalcError::SyntaxError(locat) => write!(f, "Syntax Error: Column {}", locat),
             CalcError::UnmatchedParentheses(number) => write!(f, "Unmatched Parentheses: {} unmatched", number),
-            CalcError::UndefinedFunction((l, i)) => write!(f, "Function Undefined: Columns {}-{}", l, i),
-            CalcError::UndefinedVariable((l, i)) => write!(f, "Variables Undefined: Columns {}-{}", l, i),
-            CalcError::UndefinedSymbol(locat) => write!(f, "Operator Undefined: Column {}", locat),
+            CalcError::UndefinedFunction((l, i)) => write!(f, "Undefined Function: Columns {}-{}", l, i),
+            CalcError::UndefinedVariable((l, i)) => write!(f, "Undefined Variable: Columns {}-{}", l, i),
+            CalcError::UndefinedSymbol(locat) => write!(f, "Undefined Symbol: Column {}", locat),
             CalcError::InvalidNumber((l, i)) => write!(f, "Invalid Number: Columns {}-{}", l, i),
             CalcError::EmptyExpression => write!(f, "Empty Expression"),
             CalcError::DivideByZero => write!(f, "Divide By Zero"),
