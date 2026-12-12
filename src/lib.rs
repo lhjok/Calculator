@@ -44,7 +44,7 @@ enum Negate {
 }
 
 #[derive(Clone)]
-pub enum ResVal {
+pub enum Flow {
     Finish,
     Value(Float),
     Verify((&'static str, String)),
@@ -790,8 +790,8 @@ impl Calculator {
     fn parse_user_custom<F>(
         &mut self, bytes: &[u8], params: Option<&FuncParams>,
         locat: usize, index: usize, eval_factorial: F
-    ) -> Result<Option<ResVal>, CalcError> 
-    where F: FnOnce(&mut Self, Float) -> Result<Option<ResVal>, CalcError> {
+    ) -> Result<Option<Flow>, CalcError> 
+    where F: FnOnce(&mut Self, Float) -> Result<Option<Flow>, CalcError> {
         let name = &bytes[locat..index];
         let key = String::from_utf8(name.to_vec()).unwrap();
         if let Some(param) = params {
@@ -826,7 +826,7 @@ impl Calculator {
                 self.user_custom.push(UserCustom::Vars(value));
                 self.state = State::Initial;
                 self.marker = Marker::Init;
-                return Ok(Some(ResVal::Break));
+                return Ok(Some(Flow::Break));
             }
             return Ok(None);
         } else {
@@ -837,7 +837,7 @@ impl Calculator {
     fn finish(
         &mut self, expr: &[u8], params: Option<&FuncParams>,
         locat: usize, end_idx: usize,
-    ) -> Result<ResVal, CalcError> {
+    ) -> Result<Flow, CalcError> {
         if matches!(self.marker, Marker::Init) {
             return Err(CalcError::EmptyExpression);
         } else if matches!(self.marker, Marker::Negate | Marker::Oper) {
@@ -868,22 +868,22 @@ impl Calculator {
         if self.user_custom.is_empty() {
             let result = self.numbers.pop()
                 .ok_or(CalcError::StackError)?;
-            self.reset(); Ok(ResVal::Value(result))
+            self.reset(); Ok(Flow::Value(result))
         } else {
             match self.user_custom.last().unwrap() {
                 UserCustom::Func(_) => {
                     self.marker = Marker::Func;
-                    Ok(ResVal::Finish)
+                    Ok(Flow::Finish)
                 },
                 UserCustom::Vars(_) => {
                     self.marker = Marker::Var;
-                    Ok(ResVal::Finish)
+                    Ok(Flow::Finish)
                 },
             }
         }
     }
 
-    fn parse(&mut self, bytes: &[u8]) -> Result<ResVal, CalcError> {
+    fn parse(&mut self, bytes: &[u8]) -> Result<Flow, CalcError> {
         let mut verify: Option<String> = None;
         let mut info: Option<(&'static str, String)> = None;
         loop {
@@ -901,11 +901,11 @@ impl Calculator {
                 };
                 match self.parse_scope(bytes, None) {
                     Ok(value) => match value {
-                        ResVal::Break => if verify.is_some() {
+                        Flow::Break => if verify.is_some() {
                             verify = None;
                             continue;
                         },
-                        ResVal::Verify(val) => {
+                        Flow::Verify(val) => {
                             verify = Some(val.1.clone());
                             info = Some(val);
                             continue;
@@ -918,7 +918,7 @@ impl Calculator {
                                 is_func[1].to_owned()
                             } else { is_func[0].to_owned() };
                             let info = format!("Custom {} {} {}", v.0, s, name);
-                            return Ok(ResVal::Info(info));
+                            return Ok(Flow::Info(info));
                         } else {
                             return Ok(value);
                         },
@@ -946,9 +946,9 @@ impl Calculator {
                         let expression: &[u8] = func.expression.as_ref();
                         let bytes = &expression[func.locat..];
                         match self.parse_scope(bytes, Some(&func.params)) {
-                            Ok(val) => if let ResVal::Break = val {
+                            Ok(val) => if let Flow::Break = val {
                                 continue;
-                            } else if let ResVal::Finish = val {
+                            } else if let Flow::Finish = val {
                                 self.user_custom.pop();
                                 continue;
                             },
@@ -959,9 +959,9 @@ impl Calculator {
                         let expression: &[u8] = var.expression.as_ref();
                         let bytes = &expression[var.locat..];
                         match self.parse_scope(bytes, None) {
-                            Ok(val) => if let ResVal::Break = val {
+                            Ok(val) => if let Flow::Break = val {
                                 continue;
-                            } else if let ResVal::Finish = val {
+                            } else if let Flow::Finish = val {
                                 self.user_custom.pop();
                                 continue;
                             },
@@ -975,7 +975,7 @@ impl Calculator {
 
     fn parse_scope(
         &mut self, bytes: &[u8], params: Option<&FuncParams>,
-    ) -> Result<ResVal, CalcError> {
+    ) -> Result<Flow, CalcError> {
         let mut locat: usize = 0;
         let mut variable: Option<&[u8]> = None;
         let mut function: Option<&[u8]> = None;
@@ -1247,7 +1247,7 @@ impl Calculator {
                                     self.user_custom.push(UserCustom::Func(value));
                                     self.state = State::Initial;
                                     self.marker = Marker::Init;
-                                    return Ok(ResVal::Break);
+                                    return Ok(Flow::Break);
                                 } else {
                                     let err = format!("Expects {} parameters", func.params.len());
                                     return Err(CalcError::ParameterError((index+1, err)));
@@ -1336,14 +1336,14 @@ impl Calculator {
                     if matches!(del_type, b"var") {
                         if self.environ.variables.remove(&key).is_some() {
                             let info = format!("Removed variable ${}", key);
-                            self.reset(); return Ok(ResVal::Info(info));
+                            self.reset(); return Ok(Flow::Info(info));
                         } else {
                             return Err(CalcError::VariablesUndefined((index+1, bytes.len())));
                         }
                     } else if matches!(del_type, b"fn" | b"fun" | b"func") {
                         if self.environ.functions.remove(&key).is_some() {
                             let info = format!("Removed function ${}()", key);
-                            self.reset(); return Ok(ResVal::Info(info));
+                            self.reset(); return Ok(Flow::Info(info));
                         } else {
                             return Err(CalcError::FunctionUndefined((index+1, bytes.len())));
                         }
@@ -1407,7 +1407,7 @@ impl Calculator {
                     let key = String::from_utf8(name.to_vec()).unwrap();
                     if let Some(value) = self.environ.variables.get_mut(&key) {
                         *value = user_val; self.reset();
-                        return Ok(ResVal::Verify(("variable", key)));
+                        return Ok(Flow::Verify(("variable", key)));
                     } else {
                         let err = "Custom variable name not found.";
                         return Err(CalcError::Custom(err));
@@ -1430,7 +1430,7 @@ impl Calculator {
                     if let Some(value) = self.environ.functions.get_mut(&name) {
                         value.expression = expr; self.reset();
                         let name_info = format!("{}|{}", name, info);
-                        return Ok(ResVal::Verify(("function", name_info)));
+                        return Ok(Flow::Verify(("function", name_info)));
                     } else {
                         let err = "Custom function name not found.";
                         return Err(CalcError::Custom(err));
@@ -1448,7 +1448,7 @@ impl Calculator {
         }
     }
 
-    pub fn run<S: AsRef<[u8]>>(&mut self, expr: S) -> Result<ResVal, CalcError> {
+    pub fn run<S: AsRef<[u8]>>(&mut self, expr: S) -> Result<Flow, CalcError> {
         let vec_expr: Vec<u8>;
         let new_expr = if self.filter {
             vec_expr = expr.as_ref().iter().copied()
@@ -1464,9 +1464,9 @@ impl Calculator {
     ) -> Result<String, CalcError> {
         self.context.set_enable_max();
         match self.run(expr) {
-            Ok(resval) => match resval {
-                ResVal::Value(val) => Ok(val.to_round(digits)?),
-                ResVal::Info(info) => Ok(info),
+            Ok(flow) => match flow {
+                Flow::Value(val) => Ok(val.to_round(digits)?),
+                Flow::Info(info) => Ok(info),
                 _ => Err(CalcError::UnknownError),
             },
             Err(err) => Err(err),
