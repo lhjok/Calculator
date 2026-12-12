@@ -18,7 +18,7 @@ enum Marker {
     Fact,
     Const,
     Number,
-    NegSub,
+    Negate,
     LParen,
     RParen,
     Comma,
@@ -37,7 +37,7 @@ enum State {
 }
 
 #[derive(Clone)]
-enum NegPos {
+enum Negate {
     Init,
     Record,
     Read,
@@ -363,13 +363,13 @@ pub struct Calculator {
     context: Context,
     operator: Vec<u8>,
     environ: Environment,
-    negative: Vec<NegPos>,
+    negative: Vec<Negate>,
     user_custom: Vec<UserCustom>,
     function: Vec<(Option<MathFn1>, Option<MathFn2>)>,
     def_function: Vec<Option<DefFunction>>,
     parameter: Vec<Option<usize>>,
     numbers: Vec<Float>,
-    neg_state: NegPos,
+    neg_state: Negate,
     bracket: usize,
     filter: bool,
     state: State,
@@ -683,11 +683,11 @@ impl Calculator {
             numbers: Vec::with_capacity(96),
             operator: Vec::with_capacity(64),
             user_custom: Vec::with_capacity(64),
-            negative: vec![NegPos::Init; 64],
+            negative: vec![Negate::Init; 64],
             function: vec![(None, None); 32],
             def_function: vec![None; 32],
             parameter: vec![None; 32],
-            neg_state: NegPos::Init,
+            neg_state: Negate::Init,
             filter: false,
             bracket: 0,
             locat: 0,
@@ -709,7 +709,7 @@ impl Calculator {
     pub fn set_operator_size(&mut self, size: usize) -> &mut Self {
         self.operator = Vec::with_capacity(size.max(64));
         self.user_custom = Vec::with_capacity(size.max(64));
-        self.negative = vec![NegPos::Init; size.max(64)]; self
+        self.negative = vec![Negate::Init; size.max(64)]; self
     }
 
     /// Resizes and initializes the function and parameter storage vectors to the specified size.
@@ -725,8 +725,8 @@ impl Calculator {
         self.state = State::Initial;
         self.context.set_disable_max();
         self.function.fill((None, None));
-        self.negative.fill(NegPos::Init);
-        self.neg_state = NegPos::Init;
+        self.negative.fill(Negate::Init);
+        self.neg_state = Negate::Init;
         self.marker = Marker::Init;
         self.def_function.fill(None);
         self.parameter.fill(None);
@@ -742,9 +742,9 @@ impl Calculator {
 
     fn apply_unary_minus(&mut self, value: &mut Float) {
         let len = self.operator.len();
-        if let Some(negpos) = self.negative.get(len) {
-            if matches!(negpos, NegPos::Record) {
-                self.negative[len] = NegPos::Init;
+        if let Some(negate) = self.negative.get(len) {
+            if matches!(negate, Negate::Record) {
+                self.negative[len] = Negate::Init;
                 value.neg_assign();
             }
         }
@@ -752,10 +752,10 @@ impl Calculator {
 
     fn apply_power_negation(&mut self, op: u8, value: &mut Float) {
         let len = self.operator.len();
-        if let Some(negpos) = self.negative.get(len) {
-            if op == b'^' && matches!(negpos, NegPos::Read) {
-                self.negative[len] = NegPos::Init;
-                self.neg_state = NegPos::Init;
+        if let Some(negate) = self.negative.get(len) {
+            if op == b'^' && matches!(negate, Negate::Read) {
+                self.negative[len] = Negate::Init;
+                self.neg_state = Negate::Init;
                 value.neg_assign();
             }
         }
@@ -774,7 +774,7 @@ impl Calculator {
     fn is_resize_neg(&mut self, target_idx: usize) {
         if target_idx >= self.negative.len() {
             let len = self.negative.len();
-            self.negative.resize(target_idx+(len/2), NegPos::Init);
+            self.negative.resize(target_idx+(len/2), Negate::Init);
         }
     }
 
@@ -840,7 +840,7 @@ impl Calculator {
     ) -> Result<ResVal, CalcError> {
         if matches!(self.marker, Marker::Init) {
             return Err(CalcError::EmptyExpression);
-        } else if matches!(self.marker, Marker::NegSub | Marker::Oper) {
+        } else if matches!(self.marker, Marker::Negate | Marker::Oper) {
             return Err(CalcError::ExpressionError(end_idx));
         } else if self.bracket > 0 && self.user_custom.is_empty() {
             return Err(CalcError::UnmatchedParentheses(self.bracket));
@@ -1011,9 +1011,9 @@ impl Calculator {
                             continue;
                         }
                     }
-                    if matches!(self.marker, Marker::NegSub) {
+                    if matches!(self.marker, Marker::Negate) {
                         self.is_resize_neg(self.operator.len());
-                        self.negative[self.operator.len()] = NegPos::Record;
+                        self.negative[self.operator.len()] = Negate::Record;
                         locat = index;
                     } else if matches!(self.marker, Marker::RParen | Marker::Const | Marker::Fact) {
                         self.eval_power_first()?;
@@ -1039,8 +1039,8 @@ impl Calculator {
                     } else if matches!(self.marker, Marker::Sci) {
                         return Err(CalcError::InvalidNumber((locat, index)));
                     } else if ch == b'-' && matches!(self.marker, Marker::Init | Marker::LParen | Marker::Oper | Marker::Comma) {
-                        self.marker = Marker::NegSub;
-                        self.neg_state = NegPos::Record; continue;
+                        self.marker = Marker::Negate;
+                        self.neg_state = Negate::Record; continue;
                     } else if !matches!(self.marker, Marker::Number | Marker::RParen | Marker::Const | Marker::Fact | Marker::Char | Marker::Var) {
                         return Err(CalcError::ExpressionError(index+1));
                     }
@@ -1051,12 +1051,12 @@ impl Calculator {
                                 this.numbers.push(value); Ok(None)
                             })? { return Ok(break_res); }
                         } else if matches!(self.marker, Marker::Number) {
-                            if ch == b'^' && matches!(self.neg_state, NegPos::Record) {
+                            if ch == b'^' && matches!(self.neg_state, Negate::Record) {
                                 self.is_resize_neg(self.operator.len());
-                                self.negative[self.operator.len()] = NegPos::Read;
-                                self.neg_state = NegPos::Read; locat += 1;
-                            } else if !matches!(self.neg_state, NegPos::Read) {
-                                self.neg_state = NegPos::Init;
+                                self.negative[self.operator.len()] = Negate::Read;
+                                self.neg_state = Negate::Read; locat += 1;
+                            } else if !matches!(self.neg_state, Negate::Read) {
+                                self.neg_state = Negate::Init;
                             }
                             let ctx = &self.context;
                             self.numbers.push(extract(bytes, ctx, locat, index)?);
@@ -1128,7 +1128,7 @@ impl Calculator {
                             return Err(CalcError::ExpressionError(index+1));
                         }
                     } else if matches!(self.marker, Marker::Char) {
-                        self.neg_state = NegPos::Init;
+                        self.neg_state = Negate::Init;
                         let name = &bytes[locat..index];
                         let target_idx = self.bracket + 1;
                         self.is_resize_func(target_idx);
@@ -1148,10 +1148,10 @@ impl Calculator {
                     } else if matches!(self.marker, Marker::RParen | Marker::Const | Marker::Fact) {
                         self.eval_power_first()?;
                         self.implicit_mul();
-                    } else if matches!(self.marker, Marker::NegSub) {
+                    } else if matches!(self.marker, Marker::Negate) {
                         self.is_resize_neg(self.operator.len());
-                        self.negative[self.operator.len()] = NegPos::Record;
-                        self.neg_state = NegPos::Init;
+                        self.negative[self.operator.len()] = Negate::Record;
+                        self.neg_state = Negate::Init;
                     } else if matches!(self.marker, Marker::Number | Marker::Sci) {
                         let ctx = &self.context;
                         self.numbers.push(extract(bytes, ctx, locat, index)?);
@@ -1277,10 +1277,10 @@ impl Calculator {
                                 }
                             }
                             let len = self.operator.len();
-                            if matches!(self.negative[len], NegPos::Record) {
+                            if matches!(self.negative[len], Negate::Record) {
                                 let value = self.numbers.last_mut()
                                     .ok_or(CalcError::StackError)?;
-                                self.negative[len] = NegPos::Init;
+                                self.negative[len] = Negate::Init;
                                 value.neg_assign();
                             }
                             locat = index + 1;
@@ -1372,7 +1372,7 @@ impl Calculator {
                         _ => return Err(CalcError::UnknownError)
                     };
                     if !matches!(self.marker, Marker::Char) {
-                        if matches!(self.marker, Marker::NegSub) {
+                        if matches!(self.marker, Marker::Negate) {
                             constant.neg_assign();
                         } else if matches!(self.marker, Marker::Number | Marker::Sci) {
                             let ctx = &self.context;
