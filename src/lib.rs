@@ -1397,46 +1397,37 @@ impl Calculator {
                 let err = "Invalid custom expression.";
                 Err(CalcError::Custom(err))
             } else if let Some(name) = variable {
-                if let Some(var) = expression {
-                    let ctx = &self.context;
-                    let expr = String::from_utf8(var.to_vec()).unwrap();
-                    let user_val = match extract(var, ctx, 0, var.len()) {
-                        Ok(val) => VarEntry::Value(val),
-                        Err(_) => VarEntry::Expr(expr),
-                    };
-                    let key = String::from_utf8(name.to_vec()).unwrap();
-                    if let Some(value) = self.environ.variables.get_mut(&key) {
-                        *value = user_val; self.reset();
-                        return Ok(Flow::Verify(("variable", key)));
-                    } else {
-                        let err = "Custom variable name not found.";
-                        return Err(CalcError::Custom(err));
-                    }
+                let var = expression.unwrap();
+                let expr = String::from_utf8(var.to_vec()).unwrap();
+                let user_val = match extract(var, &self.context, 0, var.len()) {
+                    Ok(val) => VarEntry::Value(val),
+                    Err(_) => VarEntry::Expr(expr),
+                };
+                let key = String::from_utf8(name.to_vec()).unwrap();
+                if let Some(value) = self.environ.variables.get_mut(&key) {
+                    *value = user_val; self.reset();
+                    return Ok(Flow::Verify(("variable", key)));
                 } else {
-                    let err = "Invalid custom expression.";
+                    let err = "Custom variable name not found.";
                     return Err(CalcError::Custom(err));
                 }
             } else if let Some(name) = function {
+                let func = expression.unwrap();
                 let name = String::from_utf8(name.to_vec()).unwrap();
-                if let Some(func) = expression {
-                    let exprs: Vec<String> = func.split(|&b| b == b'|')
-                        .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()).collect();
-                    if exprs.len() != 2 {
-                        self.environ.functions.remove(&name);
-                        let err = "Custom functions require a verification case.";
-                        return Err(CalcError::Custom(err));
-                    }
-                    let (expr, info) = (exprs[0].to_owned(), exprs[1].to_owned());
-                    if let Some(value) = self.environ.functions.get_mut(&name) {
-                        value.expression = expr; self.reset();
-                        let name_info = format!("{}|{}", name, info);
-                        return Ok(Flow::Verify(("function", name_info)));
-                    } else {
-                        let err = "Custom function name not found.";
-                        return Err(CalcError::Custom(err));
-                    }
+                let exprs: Vec<String> = func.split(|&b| b == b'|')
+                    .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()).collect();
+                if exprs.len() != 2 {
+                    self.environ.functions.remove(&name);
+                    let err = "Custom functions require a verification case.";
+                    return Err(CalcError::Custom(err));
+                }
+                let (expr, info) = (exprs[0].to_owned(), exprs[1].to_owned());
+                if let Some(value) = self.environ.functions.get_mut(&name) {
+                    value.expression = expr; self.reset();
+                    let name_info = format!("{}|{}", name, info);
+                    return Ok(Flow::Verify(("function", name_info)));
                 } else {
-                    let err = "Invalid custom expression.";
+                    let err = "Custom function name not found.";
                     return Err(CalcError::Custom(err));
                 }
             } else {
