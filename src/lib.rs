@@ -1562,7 +1562,7 @@ impl Calculator {
         }
     }
 
-    pub fn run<S: AsRef<[u8]>>(&mut self, expr: S) -> Result<Flow, CalcError> {
+    pub fn eval<S: AsRef<[u8]>>(&mut self, expr: S) -> Result<Flow, CalcError> {
         let vec_expr: Vec<u8>;
         let new_expr = if self.filter {
             vec_expr = expr.as_ref().iter().copied()
@@ -1573,11 +1573,11 @@ impl Calculator {
         })
     }
 
-    pub fn run_round<S: AsRef<[u8]>>(
+    pub fn eval_round<S: AsRef<[u8]>>(
         &mut self, expr: S, digits: Option<u32>
     ) -> Result<String, CalcError> {
         self.context.set_enable_max();
-        match self.run(expr) {
+        match self.eval(expr) {
             Ok(flow) => match flow {
                 Flow::Value(val) => Ok(val.to_round(digits)?),
                 Flow::Info(info) => Ok(info),
