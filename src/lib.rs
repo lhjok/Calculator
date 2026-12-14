@@ -1506,8 +1506,11 @@ impl Calculator {
         let key = str::from_utf8(name.as_ref()).unwrap();
         if let Some(value) = self.environ.variables.insert(key.to_string(), user_val) {
             if let VarEntry::Expr(_) = value {
-                return self.parse(name.as_ref()).map_err(|error| {
+                let result = self.parse(name.as_ref()).map_err(|error| {
                     self.reset(); self.remove_variable(key); error });
+                return result.map(|result| { if let Flow::Value(_) = result {
+                    Flow::Info(format!("Custom variable stored and validated: {}", key))
+                } else { result } });
             } else if let VarEntry::Value(val) = value {
                 return Ok(Flow::Value(val));
             }
@@ -1539,8 +1542,11 @@ impl Calculator {
             let func = FuncEntry::from(params, expr);
             if let Some(_) = self.environ.functions.insert(key.to_string(), func) {
                 let verify = format!("{}({})", key, args);
-                self.parse(verify.as_ref()).map_err(|error| {
-                    self.reset(); self.remove_function(&key); error })
+                let result = self.parse(verify.as_ref()).map_err(|error| {
+                    self.reset(); self.remove_function(&key); error });
+                result.map(|result| { if let Flow::Value(_) = result {
+                    Flow::Info(format!("Custom function stored and validated: {}", verify))
+                } else { result } })
             } else {
                 Err(CalcError::Custom("Custom variable failed"))
             }
