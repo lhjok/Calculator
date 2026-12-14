@@ -976,7 +976,7 @@ impl Calculator {
                 }
             } else if self.custom_items.len() > 0 {
                 let custom = self.custom_items.last()
-                    .ok_or(CalcError::StackError)?.clone();
+                    .cloned().ok_or(CalcError::StackError)?;
                 match custom {
                     CustomItem::Func(func) => {
                         let expression: &[u8] = func.expression.as_ref();
