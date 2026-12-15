@@ -835,7 +835,7 @@ impl Calculator {
                 let index = pos.ok_or(CalcError::UnknownError)?;
                 let value = param.args.get(index).ok_or(CalcError::UnknownError)?;
                 self.state = State::Operand;
-                return eval_factorial(self, value.clone());
+                return eval_factorial(self, value.to_owned());
             } else {
                 let index = if bytes.len() > index { index + 1 } else { index };
                 let err = format!("Expects {} parameters", param.params.len());
@@ -843,7 +843,7 @@ impl Calculator {
             }
         } else if let Some(value) = self.environ.variables.get(name) {
             if let VarEntry::Value(val) = value {
-                self.numbers.push(val.clone());
+                self.numbers.push(val.to_owned());
                 self.state = State::Operand;
             } else if let VarEntry::Expr(expr) = value {
                 if self.custom_items.is_empty() {
@@ -857,7 +857,7 @@ impl Calculator {
                         return Err(CalcError::Custom(err));
                     }
                 }
-                let value = CustomVar::from(expr.clone());
+                let value = CustomVar::from(expr.to_owned());
                 self.custom_items.push(CustomItem::Var(value));
                 self.state = State::Initial;
                 self.marker = Marker::Init;
@@ -924,8 +924,8 @@ impl Calculator {
         loop {
             if self.custom_items.is_empty() {
                 let owned: Vec<Vec<u8>>;
-                let bytes: &[u8] = if verify.is_some() {
-                    owned = verify.clone().unwrap().split(|&b| b == b'|')
+                let bytes: &[u8] = if let Some(v) = &verify {
+                    owned = v.split(|&b| b == b'|')
                         .map(|chunk| chunk.to_vec()).collect();
                     if owned.len() == 2 { owned[1].as_ref()
                     } else { owned[0].as_ref() }
@@ -956,13 +956,12 @@ impl Calculator {
                             return Ok(value);
                         },
                     },
-                    Err(err) => if info.is_some() {
-                        let info = info.clone().unwrap();
-                        if info.0 == "variable" {
-                            self.environ.variables.remove(&info.1);
+                    Err(err) => if let Some(v) = &info {
+                        if v.0 == "variable" {
+                            self.environ.variables.remove(&v.1);
                             return Err(err);
-                        } else if info.0 == "function" {
-                            let func: Vec<Vec<u8>> = info.1.split(|&b| b == b'|')
+                        } else if v.0 == "function" {
+                            let func: Vec<Vec<u8>> = v.1.split(|&b| b == b'|')
                                 .map(|chunk| chunk.to_vec()).collect();
                             self.environ.functions.remove(&func[0]);
                             return Err(err);
@@ -1171,7 +1170,7 @@ impl Calculator {
                             self.function[target_idx] = (None, Some(func_ptr));
                             self.parameter[target_idx] = Some(1);
                         } else if let Some(func) = self.environ.functions.get(name) {
-                            self.custom_funcs[target_idx] = Some(func.clone());
+                            self.custom_funcs[target_idx] = Some(func.to_owned());
                             self.parameter[target_idx] = Some(1);
                         } else{
                             return Err(CalcError::UndefinedFunction((locat, index)));
