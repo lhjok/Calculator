@@ -47,7 +47,7 @@ enum Negate {
 pub enum Flow {
     Finish,
     Value(Float),
-    Verify((&'static str, String)),
+    Verify((&'static str, Vec<u8>)),
     Info(String),
     Break,
 }
@@ -55,7 +55,7 @@ pub enum Flow {
 #[derive(Clone)]
 pub enum VarEntry {
     Value(Float),
-    Expr(String),
+    Expr(Vec<u8>),
     Unset,
 }
 
@@ -322,32 +322,32 @@ static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
 #[derive(Clone)]
 struct ArgBind {
     args: Vec<Float>,
-    params: Vec<String>,
+    params: Vec<Vec<u8>>,
 }
 
 #[derive(Clone)]
 struct CustomFn {
     locat: usize,
     params: ArgBind,
-    expression: String,
+    expression: Vec<u8>,
 }
 
 #[derive(Clone)]
 struct CustomVar {
     locat: usize,
-    expression: String,
+    expression: Vec<u8>,
 }
 
 #[derive(Clone)]
 pub struct FuncEntry {
-    params: Vec<String>,
-    expression: String,
+    params: Vec<Vec<u8>>,
+    expression: Vec<u8>,
 }
 
 #[derive(Clone)]
 struct Environment {
-    variables: HashMap<String, VarEntry>,
-    functions: HashMap<String, FuncEntry>,
+    variables: HashMap<Vec<u8>, VarEntry>,
+    functions: HashMap<Vec<u8>, FuncEntry>,
 }
 
 #[derive(Clone)]
@@ -619,25 +619,25 @@ impl FuncEntry {
     fn new() -> Self {
         Self {
             params: Vec::new(),
-            expression: String::new(),
+            expression: Vec::new(),
         }
     }
     fn from(
-        params: Vec<String>,
-        expression: String,
+        params: Vec<Vec<u8>>,
+        expression: Vec<u8>,
     ) -> Self {
         Self { params, expression }
     }
 }
 
 impl ArgBind {
-    fn from(args: Vec<Float>, params: Vec<String>) -> Self {
+    fn from(args: Vec<Float>, params: Vec<Vec<u8>>) -> Self {
         Self { args, params }
     }
 }
 
 impl CustomFn {
-    fn from(params: ArgBind, expr: String) -> Self {
+    fn from(params: ArgBind, expr: Vec<u8>) -> Self {
         Self {
             locat: 0, params,
             expression: expr,
@@ -646,7 +646,7 @@ impl CustomFn {
 }
 
 impl CustomVar {
-    fn from(expression: String) -> Self {
+    fn from(expression: Vec<u8>) -> Self {
         Self { locat: 0, expression }
     }
 }
@@ -723,27 +723,27 @@ impl Calculator {
         self.parameter = vec![None; size.max(32)]; self
     }
 
-    pub fn get_variable(&mut self, name: &str) -> Option<&VarEntry> {
+    pub fn get_variable(&mut self, name: &[u8]) -> Option<&VarEntry> {
         self.environ.variables.get(name)
     }
 
-    pub fn get_function(&mut self, name: &str) -> Option<&FuncEntry> {
+    pub fn get_function(&mut self, name: &[u8]) -> Option<&FuncEntry> {
         self.environ.functions.get(name)
     }
 
-    pub fn remove_variable(&mut self, name: &str) -> Option<VarEntry> {
+    pub fn remove_variable(&mut self, name: &[u8]) -> Option<VarEntry> {
         self.environ.variables.remove(name)
     }
 
-    pub fn remove_function(&mut self, name: &str) -> Option<FuncEntry> {
+    pub fn remove_function(&mut self, name: &[u8]) -> Option<FuncEntry> {
         self.environ.functions.remove(name)
     }
 
-    pub fn has_variable(&mut self, name: &str) -> bool {
+    pub fn has_variable(&mut self, name: &[u8]) -> bool {
         self.environ.variables.get(name).is_some()
     }
 
-    pub fn has_function(&mut self, name: &str) -> bool {
+    pub fn has_function(&mut self, name: &[u8]) -> bool {
         self.environ.functions.get(name).is_some()
     }
 
@@ -829,10 +829,9 @@ impl Calculator {
     ) -> Result<Option<Flow>, CalcError> 
     where F: FnOnce(&mut Self, Float) -> Result<Option<Flow>, CalcError> {
         let name = &bytes[locat..index];
-        let key = str::from_utf8(name).unwrap();
         if let Some(param) = params {
             if param.params.len() == param.args.len() {
-                let pos = param.params.iter().position(|x| x == key);
+                let pos = param.params.iter().position(|x| x == name);
                 let index = pos.ok_or(CalcError::UnknownError)?;
                 let value = param.args.get(index).ok_or(CalcError::UnknownError)?;
                 self.state = State::Operand;
@@ -842,7 +841,7 @@ impl Calculator {
                 let err = format!("Expects {} parameters", param.params.len());
                 return Err(CalcError::DomainError((index, err)));
             }
-        } else if let Some(value) = self.environ.variables.get(key) {
+        } else if let Some(value) = self.environ.variables.get(name) {
             if let VarEntry::Value(val) = value {
                 self.numbers.push(val.clone());
                 self.state = State::Operand;
@@ -920,18 +919,16 @@ impl Calculator {
     }
 
     fn parse(&mut self, bytes: &[u8]) -> Result<Flow, CalcError> {
-        let mut verify: Option<String> = None;
-        let mut info: Option<(&'static str, String)> = None;
+        let mut verify: Option<Vec<u8>> = None;
+        let mut info: Option<(&'static str, Vec<u8>)> = None;
         loop {
             if self.custom_items.is_empty() {
-                let owned: Vec<u8>;
+                let owned: Vec<Vec<u8>>;
                 let bytes: &[u8] = if verify.is_some() {
-                    let is_func: Vec<String> = verify.clone().unwrap()
-                        .split('|').map(str::to_string).collect();
-                    owned = if is_func.len() == 2 {
-                        is_func[1].clone().into_bytes()
-                    } else { is_func[0].clone().into_bytes() };
-                    owned.as_ref()
+                    owned = verify.clone().unwrap().split(|&b| b == b'|')
+                        .map(|chunk| chunk.to_vec()).collect();
+                    if owned.len() == 2 { owned[1].as_ref()
+                    } else { owned[0].as_ref() }
                 } else {
                     &bytes[self.locat..]
                 };
@@ -948,11 +945,11 @@ impl Calculator {
                         },
                         _ => if let Some(v) = info {
                             let s = "stored and validated:";
-                            let is_func: Vec<String> = v.1.split('|')
-                                .map(str::to_string).collect();
-                            let name = if is_func.len() == 2 {
-                                is_func[1].to_owned()
-                            } else { is_func[0].to_owned() };
+                            let parts: Vec<Vec<u8>> = v.1.split(|&b| b == b'|')
+                                .map(|chunk| chunk.to_vec()).collect();
+                            let name = if parts.len() == 2 {
+                                String::from_utf8(parts[1].to_vec()).unwrap()
+                            } else { String::from_utf8(parts[0].to_vec()).unwrap() };
                             let info = format!("Custom {} {} {}", v.0, s, name);
                             return Ok(Flow::Info(info));
                         } else {
@@ -965,8 +962,8 @@ impl Calculator {
                             self.environ.variables.remove(&info.1);
                             return Err(err);
                         } else if info.0 == "function" {
-                            let func: Vec<String> = info.1.split('|')
-                                .map(str::to_string).collect();
+                            let func: Vec<Vec<u8>> = info.1.split(|&b| b == b'|')
+                                .map(|chunk| chunk.to_vec()).collect();
                             self.environ.functions.remove(&func[0]);
                             return Err(err);
                         }
@@ -1148,14 +1145,13 @@ impl Calculator {
                     if matches!(self.state, State::Custom) {
                         if matches!(self.marker, Marker::Char) {
                             let name = &bytes[locat..index];
-                            let key = String::from_utf8(name.to_vec()).unwrap();
-                            let find = self.environ.functions.get(&key).is_some();
+                            let find = self.environ.functions.get(name).is_some();
                             if matches!(action, Mutation::Insert) && find {
                                 let err = "Function name already exists.";
                                 return Err(CalcError::Custom(err));
                             } else {
                                 function = Some(name);
-                                self.environ.functions.insert(key, FuncEntry::new());
+                                self.environ.functions.insert(name.to_vec(), FuncEntry::new());
                                 self.marker = Marker::LParen;
                                 locat = index + 1;
                                 continue;
@@ -1168,14 +1164,13 @@ impl Calculator {
                         let name = &bytes[locat..index];
                         let target_idx = self.bracket + 1;
                         self.is_resize_func(target_idx);
-                        let key = str::from_utf8(name).unwrap();
                         if let Some(&func_ptr) = MATH1.get(name) {
                             self.function[target_idx] = (Some(func_ptr), None);
                             self.parameter[target_idx] = Some(1);
                         } else if let Some(&func_ptr) = MATH2.get(name) {
                             self.function[target_idx] = (None, Some(func_ptr));
                             self.parameter[target_idx] = Some(1);
-                        } else if let Some(func) = self.environ.functions.get(key) {
+                        } else if let Some(func) = self.environ.functions.get(name) {
                             self.custom_funcs[target_idx] = Some(func.clone());
                             self.parameter[target_idx] = Some(1);
                         } else{
@@ -1209,10 +1204,9 @@ impl Calculator {
                             if ch == b')' {
                                 if let Some(name) = function {
                                     let params = &bytes[locat..index];
-                                    let key = str::from_utf8(name).unwrap();
-                                    if let Some(val) = self.environ.functions.get_mut(key) {
+                                    if let Some(val) = self.environ.functions.get_mut(name) {
                                         val.params = params.split(|&b| b == b',')
-                                        .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()).collect();
+                                        .map(|chunk| chunk.to_vec()).collect();
                                         self.marker = Marker::RParen;
                                     } else {
                                         let err = "Custom function name not found.";
@@ -1267,8 +1261,8 @@ impl Calculator {
                                         .map(|_| self.numbers.pop().ok_or(CalcError::StackError))
                                         .collect::<Result<Vec<Float>, CalcError>>()?;
                                     user_params.reverse();  // Reverse to match the expected parameter order
-                                    let params = ArgBind::from(user_params, func.params.clone());
-                                    let value = CustomFn::from(params, func.expression.clone());
+                                    let params = ArgBind::from(user_params, func.params);
+                                    let value = CustomFn::from(params, func.expression);
                                     if self.custom_items.is_empty() {
                                         self.locat += index;
                                     } else {
@@ -1348,14 +1342,13 @@ impl Calculator {
                         break;
                     } else if matches!(self.marker, Marker::Char) {
                         let name = &bytes[locat..index];
-                        let key = String::from_utf8(name.to_vec()).unwrap();
-                        let find = self.environ.functions.get(&key).is_some();
+                        let find = self.environ.functions.get(name).is_some();
                         if matches!(action, Mutation::Insert) && find {
                             let err = "Variable name already exists.";
                             return Err(CalcError::Custom(err));
                         } else {
                             variable = Some(name);
-                            self.environ.variables.insert(key, VarEntry::Unset);
+                            self.environ.variables.insert(name.to_vec(), VarEntry::Unset);
                             expression = Some(&bytes[index+1..]);
                             break;
                         }
@@ -1367,17 +1360,18 @@ impl Calculator {
                 },
                 b':' => if matches!(action, Mutation::Modify) {
                     let del_name = &bytes[index+1..];
-                    let key = str::from_utf8(del_name).unwrap();
                     let del_type = &bytes[locat..index];
                     if matches!(del_type, b"var") {
-                        if self.environ.variables.remove(key).is_some() {
+                        if self.environ.variables.remove(del_name).is_some() {
+                            let key = str::from_utf8(del_name).unwrap();
                             let info = format!("Removed variable ${}", key);
                             self.reset(); return Ok(Flow::Info(info));
                         } else {
                             return Err(CalcError::UndefinedVariable((index+1, bytes.len())));
                         }
                     } else if matches!(del_type, b"fn" | b"fun" | b"func") {
-                        if self.environ.functions.remove(key).is_some() {
+                        if self.environ.functions.remove(del_name).is_some() {
+                            let key = str::from_utf8(del_name).unwrap();
                             let info = format!("Removed function ${}()", key);
                             self.reset(); return Ok(Flow::Info(info));
                         } else {
@@ -1434,24 +1428,21 @@ impl Calculator {
                 Err(CalcError::Custom(err))
             } else if let Some(name) = variable {
                 let var = expression.unwrap();
-                let expr = String::from_utf8(var.to_vec()).unwrap();
                 let user_val = match extract(var, &self.context, 0, var.len()) {
                     Ok(val) => VarEntry::Value(val),
-                    Err(_) => VarEntry::Expr(expr),
+                    Err(_) => VarEntry::Expr(var.to_vec()),
                 };
-                let key = String::from_utf8(name.to_vec()).unwrap();
-                if let Some(value) = self.environ.variables.get_mut(&key) {
+                if let Some(value) = self.environ.variables.get_mut(name) {
                     *value = user_val; self.reset();
-                    return Ok(Flow::Verify(("variable", key)));
+                    return Ok(Flow::Verify(("variable", name.to_vec())));
                 } else {
                     let err = "Custom variable name not found.";
                     return Err(CalcError::Custom(err));
                 }
             } else if let Some(name) = function {
                 let func = expression.unwrap();
-                let name = str::from_utf8(name).unwrap();
-                let exprs: Vec<String> = func.split(|&b| b == b'|')
-                    .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()).collect();
+                let exprs: Vec<Vec<u8>> = func.split(|&b| b == b'|')
+                    .map(|chunk| chunk.to_vec()).collect();
                 if exprs.len() != 2 {
                     self.environ.functions.remove(name);
                     let err = "Custom functions require a verification case.";
@@ -1460,7 +1451,7 @@ impl Calculator {
                 let (expr, info) = (exprs[0].to_owned(), exprs[1].to_owned());
                 if let Some(value) = self.environ.functions.get_mut(name) {
                     value.expression = expr; self.reset();
-                    let name_info = format!("{}|{}", name, info);
+                    let name_info: Vec<u8> = [name, info.as_slice()].join(&b'|');
                     return Ok(Flow::Verify(("function", name_info)));
                 } else {
                     let err = "Custom function name not found.";
@@ -1478,15 +1469,14 @@ impl Calculator {
     pub fn replace_variable<S: AsRef<[u8]>>(
         &mut self, name: S, value: Float,
     ) -> Option<VarEntry> {
-        let key = String::from_utf8(name.as_ref().to_vec()).unwrap();
+        let key = name.as_ref().to_vec();
         self.environ.variables.insert(key, VarEntry::Value(value))
     }
 
     pub fn set_variable<S: AsRef<[u8]>>(
         &mut self, name: S, value: Float,
     ) -> Result<Option<VarEntry>, CalcError> {
-        let key = str::from_utf8(name.as_ref()).unwrap();
-        if self.environ.variables.get(key).is_none() {
+        if self.environ.variables.get(name.as_ref()).is_none() {
             Ok(self.replace_variable(name, value))
         } else {
             let err = "Variable name already exists.";
@@ -1498,18 +1488,18 @@ impl Calculator {
         &mut self, name: S, expr: S,
     ) -> Result<Flow, CalcError> {
         let expr = expr.as_ref();
-        let def_expr = String::from_utf8(expr.to_vec()).unwrap();
         let user_val = match extract(expr, &self.context, 0, expr.len()) {
             Ok(val) => VarEntry::Value(val),
-            Err(_) => VarEntry::Expr(def_expr),
+            Err(_) => VarEntry::Expr(expr.to_vec()),
         };
-        let key = str::from_utf8(name.as_ref()).unwrap();
-        if let Some(value) = self.environ.variables.insert(key.to_string(), user_val) {
+        let key = name.as_ref();
+        if let Some(value) = self.environ.variables.insert(key.to_vec(), user_val) {
             if let VarEntry::Expr(_) = value {
                 let result = self.parse(name.as_ref()).map_err(|error| {
                     self.reset(); self.remove_variable(key); error });
                 return result.map(|result| { if let Flow::Value(_) = result {
-                    Flow::Info(format!("Custom variable stored and validated: {}", key))
+                    let var = str::from_utf8(key).unwrap();
+                    Flow::Info(format!("Custom variable stored and validated: {}", var))
                 } else { result } });
             } else if let VarEntry::Value(val) = value {
                 return Ok(Flow::Value(val));
@@ -1522,8 +1512,7 @@ impl Calculator {
     pub fn set_variable_expr<S: AsRef<[u8]>>(
         &mut self, name: S, expr: S,
     ) -> Result<Flow, CalcError> {
-        let key = str::from_utf8(name.as_ref()).unwrap();
-        if self.environ.variables.get(key).is_none() {
+        if self.environ.variables.get(name.as_ref()).is_none() {
             self.replace_variable_expr(&name, &expr)
         } else {
             let err = "Variable name already exists.";
@@ -1535,15 +1524,15 @@ impl Calculator {
         &mut self, name: S, params: &[&str], args: &[f64], expr: S,
     ) -> Result<Flow, CalcError> {
         if params.len() == args.len() {
-            let key = str::from_utf8(name.as_ref()).unwrap();
-            let expr = String::from_utf8(expr.as_ref().to_vec()).unwrap();
-            let params = params.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+            let key = name.as_ref();
+            let expr = expr.as_ref().to_vec();
+            let params = params.iter().map(|x| x.as_bytes().to_vec()).collect::<Vec<Vec<u8>>>();
             let args = args.iter().map(|x| x.to_string()).collect::<Vec<String>>().join(",");
             let func = FuncEntry::from(params, expr);
-            if let Some(_) = self.environ.functions.insert(key.to_string(), func) {
-                let verify = format!("{}({})", key, args);
+            if let Some(_) = self.environ.functions.insert(key.to_vec(), func) {
+                let verify = format!("{}({})", str::from_utf8(key).unwrap(), args);
                 let result = self.parse(verify.as_ref()).map_err(|error| {
-                    self.reset(); self.remove_function(&key); error });
+                    self.reset(); self.remove_function(key); error });
                 result.map(|result| { if let Flow::Value(_) = result {
                     Flow::Info(format!("Custom function stored and validated: {}", verify))
                 } else { result } })
@@ -1559,8 +1548,7 @@ impl Calculator {
     pub fn define_function<S: AsRef<[u8]>>(
         &mut self, name: S, params: &[&str], args: &[f64], expr: S,
     ) -> Result<Flow, CalcError> {
-        let key = str::from_utf8(name.as_ref()).unwrap();
-        if self.environ.functions.get(key).is_none() {
+        if self.environ.functions.get(name.as_ref()).is_none() {
             self.replace_function(&name, params, args, &expr)
         } else {
             let err = "Function name already exists.";
