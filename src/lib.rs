@@ -948,8 +948,8 @@ impl Calculator {
                             let parts: Vec<Vec<u8>> = v.1.split(|&b| b == b'|')
                                 .map(|chunk| chunk.to_vec()).collect();
                             let name = if parts.len() == 2 {
-                                String::from_utf8(parts[1].to_vec()).unwrap()
-                            } else { String::from_utf8(parts[0].to_vec()).unwrap() };
+                                str::from_utf8(&parts[1]).unwrap()
+                            } else { str::from_utf8(&parts[0]).unwrap() };
                             let info = format!("Custom {} {} {}", v.0, s, name);
                             return Ok(Flow::Info(info));
                         } else {
@@ -1524,15 +1524,14 @@ impl Calculator {
         &mut self, name: S, params: &[&str], args: &[f64], expr: S,
     ) -> Result<Flow, CalcError> {
         if params.len() == args.len() {
-            let key = name.as_ref();
             let expr = expr.as_ref().to_vec();
             let params = params.iter().map(|x| x.as_bytes().to_vec()).collect::<Vec<Vec<u8>>>();
             let args = args.iter().map(|x| x.to_string()).collect::<Vec<String>>().join(",");
             let func = FuncEntry::from(params, expr);
-            if let Some(_) = self.environ.functions.insert(key.to_vec(), func) {
-                let verify = format!("{}({})", str::from_utf8(key).unwrap(), args);
+            if let Some(_) = self.environ.functions.insert(name.as_ref().to_vec(), func) {
+                let verify = format!("{}({})", str::from_utf8(name.as_ref()).unwrap(), args);
                 let result = self.parse(verify.as_ref()).map_err(|error| {
-                    self.reset(); self.remove_function(key); error });
+                    self.reset(); self.remove_function(name.as_ref()); error });
                 result.map(|result| { if let Flow::Value(_) = result {
                     Flow::Info(format!("Custom function stored and validated: {}", verify))
                 } else { result } })
