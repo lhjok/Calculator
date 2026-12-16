@@ -1,5 +1,6 @@
 use std::cmp::max;
 use std::error::Error;
+use std::sync::Arc;
 use std::collections::HashMap;
 use std::fmt::{
     Display, Formatter,
@@ -10,6 +11,8 @@ use rug::{ Assign, Float };
 use rug::ops::{ Pow, NegAssign };
 use phf::phf_map;
 use phf::Map;
+
+type Bytes = Arc<[u8]>;
 
 #[derive(Clone)]
 enum Marker {
@@ -55,7 +58,7 @@ pub enum Flow {
 #[derive(Clone)]
 pub enum VarEntry {
     Value(Float),
-    Expr(Vec<u8>),
+    Expr(Bytes),
     Unset,
 }
 
@@ -322,26 +325,26 @@ static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
 #[derive(Clone)]
 struct ArgBind {
     args: Vec<Float>,
-    params: Vec<Vec<u8>>,
+    params: Vec<Bytes>,
 }
 
 #[derive(Clone)]
 struct CustomFn {
     locat: usize,
     params: ArgBind,
-    expression: Vec<u8>,
+    expression: Bytes,
 }
 
 #[derive(Clone)]
 struct CustomVar {
     locat: usize,
-    expression: Vec<u8>,
+    expression: Bytes,
 }
 
 #[derive(Clone)]
 pub struct FuncEntry {
-    params: Vec<Vec<u8>>,
-    expression: Vec<u8>,
+    params: Vec<Bytes>,
+    expression: Bytes,
 }
 
 #[derive(Clone)]
@@ -619,25 +622,25 @@ impl FuncEntry {
     fn new() -> Self {
         Self {
             params: Vec::new(),
-            expression: Vec::new(),
+            expression: Arc::new([]),
         }
     }
     fn from(
-        params: Vec<Vec<u8>>,
-        expression: Vec<u8>,
+        params: Vec<Bytes>,
+        expression: Bytes,
     ) -> Self {
         Self { params, expression }
     }
 }
 
 impl ArgBind {
-    fn from(args: Vec<Float>, params: Vec<Vec<u8>>) -> Self {
+    fn from(args: Vec<Float>, params: Vec<Bytes>) -> Self {
         Self { args, params }
     }
 }
 
 impl CustomFn {
-    fn from(params: ArgBind, expr: Vec<u8>) -> Self {
+    fn from(params: ArgBind, expr: Bytes) -> Self {
         Self {
             locat: 0, params,
             expression: expr,
@@ -646,7 +649,7 @@ impl CustomFn {
 }
 
 impl CustomVar {
-    fn from(expression: Vec<u8>) -> Self {
+    fn from(expression: Bytes) -> Self {
         Self { locat: 0, expression }
     }
 }
@@ -831,7 +834,7 @@ impl Calculator {
         let name = &bytes[locat..index];
         if let Some(param) = params {
             if param.params.len() == param.args.len() {
-                let pos = param.params.iter().position(|x| x == name);
+                let pos = param.params.iter().position(|x| x.as_ref() == name);
                 let index = pos.ok_or(CalcError::UnknownError)?;
                 let value = param.args.get(index).ok_or(CalcError::UnknownError)?;
                 self.state = State::Operand;
@@ -857,7 +860,7 @@ impl Calculator {
                         return Err(CalcError::Custom(err));
                     }
                 }
-                let value = CustomVar::from(expr.to_owned());
+                let value = CustomVar::from(expr.clone());
                 self.custom_items.push(CustomItem::Var(value));
                 self.state = State::Initial;
                 self.marker = Marker::Init;
@@ -1205,7 +1208,7 @@ impl Calculator {
                                     let params = &bytes[locat..index];
                                     if let Some(val) = self.environ.functions.get_mut(name) {
                                         val.params = params.split(|&b| b == b',')
-                                        .map(|chunk| chunk.to_vec()).collect();
+                                            .map(Arc::from).collect();
                                         self.marker = Marker::RParen;
                                     } else {
                                         let err = "Custom function name not found.";
@@ -1429,7 +1432,7 @@ impl Calculator {
                 let var = expression.unwrap();
                 let user_val = match extract(var, &self.context, 0, var.len()) {
                     Ok(val) => VarEntry::Value(val),
-                    Err(_) => VarEntry::Expr(var.to_vec()),
+                    Err(_) => VarEntry::Expr(Arc::from(var)),
                 };
                 if let Some(value) = self.environ.variables.get_mut(name) {
                     *value = user_val; self.reset();
@@ -1440,17 +1443,17 @@ impl Calculator {
                 }
             } else if let Some(name) = function {
                 let func = expression.unwrap();
-                let exprs: Vec<Vec<u8>> = func.split(|&b| b == b'|')
-                    .map(|chunk| chunk.to_vec()).collect();
+                let exprs: Vec<Bytes> = func.split(|&b| b == b'|')
+                    .map(Arc::from).collect();
                 if exprs.len() != 2 {
                     self.environ.functions.remove(name);
                     let err = "Custom functions require a verification case.";
                     return Err(CalcError::Custom(err));
                 }
-                let (expr, info) = (exprs[0].to_owned(), exprs[1].to_owned());
+                let (expr, info) = (exprs[0].clone(), exprs[1].clone());
                 if let Some(value) = self.environ.functions.get_mut(name) {
                     value.expression = expr; self.reset();
-                    let name_info: Vec<u8> = [name, info.as_slice()].join(&b'|');
+                    let name_info: Vec<u8> = [name, info.as_ref()].join(&b'|');
                     return Ok(Flow::Verify(("function", name_info)));
                 } else {
                     let err = "Custom function name not found.";
@@ -1489,7 +1492,7 @@ impl Calculator {
         let expr = expr.as_ref();
         let user_val = match extract(expr, &self.context, 0, expr.len()) {
             Ok(val) => VarEntry::Value(val),
-            Err(_) => VarEntry::Expr(expr.to_vec()),
+            Err(_) => VarEntry::Expr(Arc::from(expr)),
         };
         let key = name.as_ref();
         if let Some(value) = self.environ.variables.insert(key.to_vec(), user_val) {
@@ -1523,10 +1526,9 @@ impl Calculator {
         &mut self, name: S, params: &[&str], args: &[f64], expr: S,
     ) -> Result<Flow, CalcError> {
         if params.len() == args.len() {
-            let expr = expr.as_ref().to_vec();
-            let params = params.iter().map(|x| x.as_bytes().to_vec()).collect::<Vec<Vec<u8>>>();
             let args = args.iter().map(|x| x.to_string()).collect::<Vec<String>>().join(",");
-            let func = FuncEntry::from(params, expr);
+            let params = params.iter().map(|s| Arc::<[u8]>::from(s.as_bytes())).collect::<Vec<Bytes>>();
+            let func = FuncEntry::from(params, Arc::from(expr.as_ref()));
             if let Some(_) = self.environ.functions.insert(name.as_ref().to_vec(), func) {
                 let verify = format!("{}({})", str::from_utf8(name.as_ref()).unwrap(), args);
                 let result = self.parse(verify.as_ref()).map_err(|error| {
