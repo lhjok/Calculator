@@ -719,41 +719,49 @@ impl Calculator {
         self.negations = vec![Negate::Init; size.max(64)]; self
     }
 
-    /// Resizes and initializes the function and parameter storage vectors to the specified size.
+    /// Pre-allocates capacity for the function and parameter storage vectors to avoid frequent reallocations.
     pub fn set_function_size(&mut self, size: usize) -> &mut Self {
         self.custom_funcs = vec![None; size.max(32)];
         self.function = vec![(None, None); size.max(32)];
         self.parameter = vec![None; size.max(32)]; self
     }
 
+    /// Returns a reference to the variable entry associated with `name`, if it exists.
     pub fn get_variable(&mut self, name: &[u8]) -> Option<&VarEntry> {
         self.environ.variables.get(name)
     }
 
+    /// Returns a reference to the function entry associated with `name`, if it exists.
     pub fn get_function(&mut self, name: &[u8]) -> Option<&FuncEntry> {
         self.environ.functions.get(name)
     }
 
+    /// Removes and returns the variable entry associated with `name`, if present.
     pub fn remove_variable(&mut self, name: &[u8]) -> Option<VarEntry> {
         self.environ.variables.remove(name)
     }
 
+    /// Removes and returns the function entry associated with `name`, if present.
     pub fn remove_function(&mut self, name: &[u8]) -> Option<FuncEntry> {
         self.environ.functions.remove(name)
     }
 
+    /// Checks whether a variable with the given `name` is defined in the environment.
     pub fn has_variable(&mut self, name: &[u8]) -> bool {
         self.environ.variables.get(name).is_some()
     }
 
+    /// Checks whether a function with the given `name` is defined in the environment.
     pub fn has_function(&mut self, name: &[u8]) -> bool {
         self.environ.functions.get(name).is_some()
     }
 
+    /// Removes all variables from the environment.
     pub fn clear_variables(&mut self) {
         self.environ.variables.clear()
     }
 
+    /// Removes all custom functions from the environment.
     pub fn clear_function(&mut self) {
         self.environ.functions.clear()
     }
@@ -1468,6 +1476,7 @@ impl Calculator {
         }
     }
 
+    /// Inserts or overwrites a variable with a direct `Float` value and returns the previous entry, if any.
     pub fn replace_variable<S: AsRef<[u8]>>(
         &mut self, name: S, value: Float,
     ) -> Option<VarEntry> {
@@ -1475,6 +1484,7 @@ impl Calculator {
         self.environ.variables.insert(key, VarEntry::Value(value))
     }
 
+    /// Defines a new variable with a direct `Float` value if `name` is not already present.
     pub fn set_variable<S: AsRef<[u8]>>(
         &mut self, name: S, value: Float,
     ) -> Result<Option<VarEntry>, CalcError> {
@@ -1486,6 +1496,7 @@ impl Calculator {
         }
     }
 
+    /// Inserts or overwrites a variable from an expression or literal and validates expression evaluation.
     pub fn replace_variable_expr<S: AsRef<[u8]>>(
         &mut self, name: S, expr: S,
     ) -> Result<Flow, CalcError> {
@@ -1511,6 +1522,7 @@ impl Calculator {
         Err(CalcError::Custom(err))
     }
 
+    /// Defines a new expression or literal variable if `name` is not already present.
     pub fn set_variable_expr<S: AsRef<[u8]>>(
         &mut self, name: S, expr: S,
     ) -> Result<Flow, CalcError> {
@@ -1522,6 +1534,7 @@ impl Calculator {
         }
     }
 
+    /// Inserts or overwrites a custom function and validates it with test arguments.
     pub fn replace_function<S: AsRef<[u8]>>(
         &mut self, name: S, params: &[&str], args: &[f64], expr: S,
     ) -> Result<Flow, CalcError> {
@@ -1545,6 +1558,7 @@ impl Calculator {
         }
     }
 
+    /// Defines a new custom function if `name` is not already present.
     pub fn define_function<S: AsRef<[u8]>>(
         &mut self, name: S, params: &[&str], args: &[f64], expr: S,
     ) -> Result<Flow, CalcError> {
@@ -1556,6 +1570,7 @@ impl Calculator {
         }
     }
 
+    /// Evaluates an expression after optionally stripping ASCII whitespace, resetting state on error.
     pub fn eval<S: AsRef<[u8]>>(&mut self, expr: S) -> Result<Flow, CalcError> {
         let vec_expr: Vec<u8>;
         let new_expr = if self.filter {
@@ -1567,6 +1582,7 @@ impl Calculator {
         })
     }
 
+    /// Evaluates an expression with maximum precision enabled and formats numeric output to `digits` decimal places.
     pub fn eval_round<S: AsRef<[u8]>>(
         &mut self, expr: S, digits: Option<u32>
     ) -> Result<String, CalcError> {
