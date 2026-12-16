@@ -683,6 +683,7 @@ impl Calculator {
     pub fn new(prec: u32) -> Self {
         let prec = max(64, prec);
         Self {
+            filter: false,
             marker: Marker::Init,
             state: State::Initial,
             environ: Environment::new(),
@@ -695,7 +696,6 @@ impl Calculator {
             custom_funcs: vec![None; 32],
             parameter: vec![None; 32],
             negate: Negate::Init,
-            filter: false,
             bracket: 0,
             locat: 0,
         }
@@ -954,13 +954,12 @@ impl Calculator {
                             info = Some(val);
                             continue;
                         },
-                        _ => if let Some(v) = info {
+                        _ => if let Some(v) = &info {
                             let s = "stored and validated:";
-                            let parts: Vec<Vec<u8>> = v.1.split(|&b| b == b'|')
-                                .map(|chunk| chunk.to_vec()).collect();
+                            let parts: Vec<&[u8]> = v.1.split(|&b| b == b'|').collect();
                             let name = if parts.len() == 2 {
-                                str::from_utf8(&parts[1]).unwrap()
-                            } else { str::from_utf8(&parts[0]).unwrap() };
+                                str::from_utf8(parts[1]).unwrap()
+                            } else { str::from_utf8(parts[0]).unwrap() };
                             let info = format!("Custom {} {} {}", v.0, s, name);
                             return Ok(Flow::Info(info));
                         } else {
@@ -972,9 +971,8 @@ impl Calculator {
                             self.environ.variables.remove(&v.1);
                             return Err(err);
                         } else if v.0 == "function" {
-                            let func: Vec<Vec<u8>> = v.1.split(|&b| b == b'|')
-                                .map(|chunk| chunk.to_vec()).collect();
-                            self.environ.functions.remove(&func[0]);
+                            let func: Vec<&[u8]> = v.1.split(|&b| b == b'|').collect();
+                            self.environ.functions.remove(func[0]);
                             return Err(err);
                         }
                     } else {
