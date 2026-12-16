@@ -82,6 +82,8 @@ pub enum CalcError {
     UnknownError,
     /// A generic container for custom error strings.
     Custom(&'static str),
+    /// Custom error with byte offset and message.
+    CustomAt((usize, &'static str)),
     /// The character is not recognized as a valid operator or command.
     UnknownOperator,
     /// General syntax or structural error in the expression (e.g., unexpected token or missing operand).
@@ -89,7 +91,9 @@ pub enum CalcError {
     /// Unmatched or unbalanced parentheses (`(` or `)`) in the expression.
     UnmatchedParentheses(usize),
     /// The input value is outside the function's domain (e.g., `ln(-1)`).
-    DomainError((usize, String)),
+    DomainError((usize, &'static str)),
+    /// Custom function argument count mismatch with expected count and message.
+    FuncArityMismatch((usize, usize)),
     /// The specified function name does not exist.
     UndefinedFunction((usize, usize)),
     /// The specified function name does not exist.
@@ -113,8 +117,10 @@ impl Display for CalcError {
             CalcError::UnknownError => write!(f, "Unknown Error"),
             CalcError::BeyondAccuracy => write!(f, "Beyond Accuracy"),
             CalcError::UnknownOperator => write!(f, "Unknown Operator"),
+            CalcError::CustomAt((locat, error)) => write!(f, "{} Column {}", error, locat),
             CalcError::DomainError((locat, error)) => write!(f, "{} Column {}", error, locat),
             CalcError::SyntaxError(locat) => write!(f, "Syntax Error: Column {}", locat),
+            CalcError::FuncArityMismatch((locat, num)) => write!(f, "Expects {} parameters Column {}", num, locat),
             CalcError::UnmatchedParentheses(number) => write!(f, "Unmatched Parentheses: {} unmatched", number),
             CalcError::UndefinedFunction((l, i)) => write!(f, "Undefined Function: Columns {}-{}", l, i),
             CalcError::UndefinedVariable((l, i)) => write!(f, "Undefined Variable: Columns {}-{}", l, i),
@@ -139,7 +145,7 @@ static MATH1: Map<&'static [u8], MathFn1> = phf_map! {
     b"erfc" => |v, _, ctx, _| v.erfc().accuracy(ctx),
     b"abs" => |v, _, ctx, _| v.abs().accuracy(ctx),
     b"ln" => |v, _, ctx, n| if v <= 0.0 {
-        let err = "Ln Requires Param > 0".to_owned();
+        let err = "Ln Requires Param > 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.ln().accuracy(ctx) },
     b"exp" => |v, _, ctx, _| v.exp().accuracy(ctx),
@@ -147,27 +153,27 @@ static MATH1: Map<&'static [u8], MathFn1> = phf_map! {
     b"exp10" => |v, _, ctx, _| v.exp10().accuracy(ctx),
     b"trunc" => |v, _, ctx, _| v.trunc().accuracy(ctx),
     b"zeta" => |v, _, ctx, n| if v == 1.0 {
-        let err = "Zeta Requires Param ≠ 1".to_owned();
+        let err = "Zeta Requires Param ≠ 1";
         Err(CalcError::DomainError((n, err)))
     } else { v.zeta().accuracy(ctx) },
     b"gamma" => |v, f, ctx, n| if v <= 0.0 && is_integer(&v, f) {
-        let err = "Gamma Requires Param > 0".to_owned();
+        let err = "Gamma Requires Param > 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.gamma().accuracy(ctx) },
     b"digamma" => |v, f, ctx, n| if v <= 0.0 && is_integer(&v, f) {
-        let err = "DiGamma Requires Param > 0".to_owned();
+        let err = "DiGamma Requires Param > 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.digamma().accuracy(ctx) },
     b"eint" => |v, _, ctx, n| if v == 0.0 {
-        let err = "Eint Requires Param ≠ 0".to_owned();
+        let err = "Eint Requires Param ≠ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.eint().accuracy(ctx) },
     b"log2" => |v, _, ctx, n| if v <= 0.0 {
-        let err = "Log2 Requires Param > 0".to_owned();
+        let err = "Log2 Requires Param > 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.log2().accuracy(ctx) },
     b"log10" => |v, _, ctx, n| if v <= 0.0 {
-        let err = "Log10 Requires Param > 0".to_owned();
+        let err = "Log10 Requires Param > 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.log10().accuracy(ctx) },
     b"cos" => |v, _, ctx, _| v.cos().accuracy(ctx),
@@ -175,11 +181,11 @@ static MATH1: Map<&'static [u8], MathFn1> = phf_map! {
     b"tan" => |v, _, ctx, _| v.tan().accuracy(ctx),
     b"sec" => |v, _, ctx, _| v.sec().accuracy(ctx),
     b"csc" => |v, _, ctx, n| if v == 0.0 {
-        let err = "Csc Requires Param ≠ 0".to_owned();
+        let err = "Csc Requires Param ≠ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.csc().accuracy(ctx) },
     b"cot" => |v, _, ctx, n| if v == 0.0 {
-        let err = "Cot Requires Param ≠ 0".to_owned();
+        let err = "Cot Requires Param ≠ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.cot().accuracy(ctx) },
     b"cosh" => |v, _, ctx, _| v.cosh().accuracy(ctx),
@@ -190,58 +196,58 @@ static MATH1: Map<&'static [u8], MathFn1> = phf_map! {
     b"floor" => |v, _, ctx, _| v.floor().accuracy(ctx),
     b"fract" => |v, _, ctx, _| v.fract().accuracy(ctx),
     b"ln_gamma" => |v, _, ctx, n| if v <= 0.0 {
-        let err = "LnGamma Requires Param > 0".to_owned();
+        let err = "LnGamma Requires Param > 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.ln_gamma().accuracy(ctx) },
     b"j0" => |v, _, ctx, _| v.j0().accuracy(ctx),
     b"j1" => |v, _, ctx, _| v.j1().accuracy(ctx),
     b"y0" => |v, _, ctx, n| if v <= 0.0 {
-        let err = "Y0 Requires Param > 0".to_owned();
+        let err = "Y0 Requires Param > 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.y0().accuracy(ctx) },
     b"y1" => |v, _, ctx, n| if v <= 0.0 {
-        let err = "Y1 Requires Param > 0".to_owned();
+        let err = "Y1 Requires Param > 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.y1().accuracy(ctx) },
     b"square" => |v, _, ctx, _| v.square().accuracy(ctx),
     b"recip" => |v, _, ctx, n| if v == 0.0 {
-        let err = "Recip Requires Param ≠ 0".to_owned();
+        let err = "Recip Requires Param ≠ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.recip().accuracy(ctx) },
     b"csch" => |v, _, ctx, n| if v == 0.0 {
-        let err = "Csch Requires Param ≠ 0".to_owned();
+        let err = "Csch Requires Param ≠ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.csch().accuracy(ctx) },
     b"sech" => |v, _, ctx, _| v.sech().accuracy(ctx),
     b"coth" => |v, _, ctx, n| if v == 0.0 {
-        let err = "Coth Requires Param ≠ 0".to_owned();
+        let err = "Coth Requires Param ≠ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.coth().accuracy(ctx) },
     b"acos" => |v, _, ctx, n| if v < -1.0 || v > 1.0 {
-        let err = "Acos Requires Param ≥ -1 and ≤ 1".to_owned();
+        let err = "Acos Requires Param ≥ -1 and ≤ 1";
         Err(CalcError::DomainError((n, err)))
     } else { v.acos().accuracy(ctx) },
     b"asin" => |v, _, ctx, n| if v < -1.0 || v > 1.0 {
-        let err = "Asin Requires Param ≥ -1 and ≤ 1".to_owned();
+        let err = "Asin Requires Param ≥ -1 and ≤ 1";
         Err(CalcError::DomainError((n, err)))
     } else { v.asin().accuracy(ctx) },
     b"atan" => |v, _, ctx, _| v.atan().accuracy(ctx),
     b"acosh" => |v, _, ctx, n| if v < 1.0 {
-        let err = "Acosh Requires Param ≥ 1".to_owned();
+        let err = "Acosh Requires Param ≥ 1";
         Err(CalcError::DomainError((n, err)))
     } else { v.acosh().accuracy(ctx) },
     b"asinh" => |v, _, ctx, _| v.asinh().accuracy(ctx),
     b"atanh" => |v, _, ctx, n| if v <= -1.0 || v >= 1.0 {
-        let err = "Atanh Requires Param > -1 and < 1".to_owned();
+        let err = "Atanh Requires Param > -1 and < 1";
         Err(CalcError::DomainError((n, err)))
     } else { v.atanh().accuracy(ctx) },
     b"cbrt" => |v, _, ctx, _| v.cbrt().accuracy(ctx),
     b"sqrt" => |v, _, ctx, n| if v < 0.0 {
-        let err = "Sqrt Requires Param ≥ 0".to_owned();
+        let err = "Sqrt Requires Param ≥ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v.sqrt().accuracy(ctx) },
     b"fac" => |v, f, ctx, n| if v < 0.0 || !is_integer(&v, f) {
-        let err = "Factorial Requires Param Non-negative Integer".to_owned();
+        let err = "Factorial Requires Param Non-negative Integer";
         Err(CalcError::DomainError((n, err)))
     } else {
         let to_u32 = v.to_u32_saturating().ok_or(CalcError::UnknownError)?;
@@ -250,7 +256,7 @@ static MATH1: Map<&'static [u8], MathFn1> = phf_map! {
             let fac = Float::factorial(to_u32);
             Float::with_val(ctx.prec, fac).accuracy(ctx)
         } else {
-            let err = format!("Factorial Requires Expected Param < {}", max_allowed);
+            let err = "Factorial Requires Expected Param < 10000";
             Err(CalcError::DomainError((n, err)))
         }
     },
@@ -260,29 +266,29 @@ static MATH1: Map<&'static [u8], MathFn1> = phf_map! {
 type MathFn2 = fn(Float, &Float, &mut Float, &Context, usize) -> Result<Float, CalcError>;
 static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
     b"sinu" => |v1, v2, f, ctx, n| if *v2 < 0.0 || !is_integer(&v2, f) {
-        let err = "SinU Requires Param2 Non-negative Integer".to_owned();
+        let err = "SinU Requires Param2 Non-negative Integer";
         Err(CalcError::DomainError((n, err)))
     } else {
         let to_u32 = v2.to_u32_saturating().ok_or(CalcError::UnknownError)?;
         v1.sin_u(to_u32).accuracy(ctx)
     },
     b"tanu" => |v1, v2, f, ctx, n| if *v2 < 0.0 || !is_integer(&v2, f) {
-        let err = "TanU Requires Param2 Non-negative Integer".to_owned();
+        let err = "TanU Requires Param2 Non-negative Integer";
         Err(CalcError::DomainError((n, err)))
     } else {
         let to_u32 = v2.to_u32_saturating().ok_or(CalcError::UnknownError)?;
         v1.tan_u(to_u32).accuracy(ctx)
     },
     b"gamma_inc" => |v1, v2, _, ctx, n| if v1 <= 0.0 || *v2 < 0.0 {
-        let err = "GammaInc Requires Param1 > 0 and Param2 ≥ 0".to_owned();
+        let err = "GammaInc Requires Param1 > 0 and Param2 ≥ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v1.gamma_inc(v2).accuracy(ctx) },
     b"remainder" | b"fmod" | b"rem" => |v1, v2, _, ctx, n| if *v2 == 0.0 {
-        let err = "Remainder Requires Param2 ≠ 0".to_owned();
+        let err = "Remainder Requires Param2 ≠ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v1.remainder(v2).accuracy(ctx) },
     b"agm" => |v1, v2, _, ctx, n| if v1 < 0.0 || *v2 < 0.0 {
-        let err = "Agm Requires Param(1 and 2) ≥ 0".to_owned();
+        let err = "Agm Requires Param(1 and 2) ≥ 0";
         Err(CalcError::DomainError((n, err)))
     } else { v1.agm(v2).accuracy(ctx) },
     b"max" => |v1, v2, _, ctx, _| v1.max(v2).accuracy(ctx),
@@ -293,28 +299,28 @@ static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
     b"hypot" => |v1, v2, _, ctx, _| v1.hypot(v2).accuracy(ctx),
     b"pow" => |v1, v2, _, ctx, _| v1.pow(v2).accuracy(ctx),
     b"root" => |v1, v2, f, ctx, n| if *v2 <= 0.0 || !is_integer(&v2, f) {
-        let err = "Root Requires Param2 > 0 and Non-negative Integer".to_owned();
+        let err = "Root Requires Param2 > 0 and Non-negative Integer";
         Err(CalcError::DomainError((n, err)))
     } else {
         let to_u32 = v2.to_u32_saturating().ok_or(CalcError::UnknownError)?;
         v1.root(to_u32).accuracy(ctx)
     },
     b"rooti" => |v1, v2, f, ctx, n| if *v2 == 0.0 || !is_integer(&v2, f) {
-        let err = "RootI Requires Param2 ≠ 0 and Exact Integer".to_owned();
+        let err = "RootI Requires Param2 ≠ 0 and Exact Integer";
         Err(CalcError::DomainError((n, err)))
     } else {
         let to_i32 = v2.to_i32_saturating().ok_or(CalcError::UnknownError)?;
         v1.root_i(to_i32).accuracy(ctx)
     },
     b"jn" => |v1, v2, f, ctx, n| if !is_integer(&v2, f) {
-        let err = "Jn Requires Param2 Exact Integer".to_owned();
+        let err = "Jn Requires Param2 Exact Integer";
         Err(CalcError::DomainError((n, err)))
     } else {
         let to_i32 = v2.to_i32_saturating().ok_or(CalcError::UnknownError)?;
         v1.jn(to_i32).accuracy(ctx)
     },
     b"yn" => |v1, v2, f, ctx, n| if v1 <= 0.0 || !is_integer(&v2, f) {
-        let err = "Yn Requires Param1 > 0 and Param2 Exact Integer".to_owned();
+        let err = "Yn Requires Param1 > 0 and Param2 Exact Integer";
         Err(CalcError::DomainError((n, err)))
     } else {
         let to_i32 = v2.to_i32_saturating().ok_or(CalcError::UnknownError)?;
@@ -848,9 +854,9 @@ impl Calculator {
                 self.state = State::Operand;
                 return eval_factorial(self, value.to_owned());
             } else {
+                let num = param.params.len();
                 let index = if bytes.len() > index { index + 1 } else { index };
-                let err = format!("Expects {} parameters", param.params.len());
-                return Err(CalcError::DomainError((index, err)));
+                return Err(CalcError::FuncArityMismatch((index, num)));
             }
         } else if let Some(value) = self.environ.variables.get(name) {
             if let VarEntry::Value(val) = value {
@@ -865,7 +871,7 @@ impl Calculator {
                         var.locat += index;
                     } else {
                         let err = "Expected User-Defined Variable";
-                        return Err(CalcError::Custom(err));
+                        return Err(CalcError::CustomAt((index, err)));
                     }
                 }
                 let value = CustomVar::from(expr.clone());
@@ -1041,7 +1047,7 @@ impl Calculator {
                     if matches!(self.state, State::Custom) {
                         if matches!(self.marker, Marker::Number) {
                             let err = "Names cannot start with a number";
-                            return Err(CalcError::Custom(err));
+                            return Err(CalcError::CustomAt((index+1, err)));
                         } else {
                             self.marker = Marker::Char;
                             continue;
@@ -1074,7 +1080,7 @@ impl Calculator {
                 ch @ b'+' | ch @ b'-' | ch @ b'*' | ch @ b'/' | ch @ b'%' | ch @ b'^' => {
                     if matches!(self.state, State::Custom) {
                         let err = "Custom name conflicts with operator.";
-                        return Err(CalcError::Custom(err));
+                        return Err(CalcError::CustomAt((index+1, err)));
                     } else if (ch == b'-' || ch == b'+') && matches!(self.marker, Marker::Sci) {
                         self.marker = Marker::Number; continue;
                     } else if matches!(self.marker, Marker::Sci) {
@@ -1126,7 +1132,7 @@ impl Calculator {
                     let func = MATH1.get(b"fac").unwrap();
                     if matches!(self.state, State::Custom) {
                         let err = "Custom name conflicts with factorial symbol.";
-                        return Err(CalcError::Custom(err));
+                        return Err(CalcError::CustomAt((index+1, err)));
                     } else if matches!(self.state, State::Operand) {
                         let value = self.numbers.pop().ok_or(CalcError::StackError)?;
                         self.numbers.push(func(value, &mut scratch, &self.context, index)?);
@@ -1156,7 +1162,7 @@ impl Calculator {
                             let find = self.environ.functions.get(name).is_some();
                             if matches!(action, Mutation::Insert) && find {
                                 let err = "Function name already exists.";
-                                return Err(CalcError::Custom(err));
+                                return Err(CalcError::CustomAt((index+1, err)));
                             } else {
                                 function = Some(name);
                                 self.environ.functions.insert(name.to_vec(), FuncEntry::new());
@@ -1207,7 +1213,7 @@ impl Calculator {
                     if matches!(self.state, State::Custom) {
                         if matches!(self.marker, Marker::Number) {
                             let err = "Parameters cannot start with a number";
-                            return Err(CalcError::Custom(err));
+                            return Err(CalcError::CustomAt((index+1, err)));
                         } else {
                             if ch == b')' {
                                 if let Some(name) = function {
@@ -1218,11 +1224,11 @@ impl Calculator {
                                         self.marker = Marker::RParen;
                                     } else {
                                         let err = "Custom function name not found.";
-                                        return Err(CalcError::Custom(err));
+                                        return Err(CalcError::CustomAt((index+1, err)));
                                     }
                                 } else {
                                     let err = "Invalid custom expression.";
-                                    return Err(CalcError::Custom(err));
+                                    return Err(CalcError::CustomAt((index+1, err)));
                                 }
                             } else {
                                 self.marker = Marker::Comma;
@@ -1279,7 +1285,7 @@ impl Calculator {
                                             fun.locat += index;
                                         } else {
                                             let err = "Expected User-Defined Function";
-                                            return Err(CalcError::Custom(err));
+                                            return Err(CalcError::CustomAt((index+1, err)));
                                         }
                                     }
                                     self.custom_items.push(CustomItem::Func(value));
@@ -1287,8 +1293,8 @@ impl Calculator {
                                     self.marker = Marker::Init;
                                     return Ok(Flow::Break);
                                 } else {
-                                    let err = format!("Expects {} parameters", func.params.len());
-                                    return Err(CalcError::DomainError((index+1, err)));
+                                    let num = func.params.len();
+                                    return Err(CalcError::FuncArityMismatch((index+1, num)));
                                 }
                             } else if let Some(func) = self.function[self.bracket].0.take() {
                                 if self.parameter[self.bracket].take() == Some(1) {
@@ -1298,8 +1304,7 @@ impl Calculator {
                                     self.apply_unary_minus(&mut func_val);
                                     self.numbers.push(func_val);
                                 } else {
-                                    let err = "Expecting a parameter".to_owned();
-                                    return Err(CalcError::DomainError((index+1, err)));
+                                    return Err(CalcError::FuncArityMismatch((index+1, 1)));
                                 }
                             } else if let Some(func) = self.function[self.bracket].1.take() {
                                 if self.parameter[self.bracket].take() == Some(2) {
@@ -1310,8 +1315,7 @@ impl Calculator {
                                     self.apply_unary_minus(&mut func_val);
                                     self.numbers.push(func_val);
                                 } else {
-                                    let err = "Expects two parameters".to_owned();
-                                    return Err(CalcError::DomainError((index+1, err)));
+                                    return Err(CalcError::FuncArityMismatch((index+1, 2)));
                                 }
                             }
                             let len = self.operator.len();
@@ -1327,7 +1331,7 @@ impl Calculator {
                             continue;
                         } else {
                             let err = "Expected opening parenthesis '('";
-                            return Err(CalcError::Custom(err));
+                            return Err(CalcError::CustomAt((index+1, err)));
                         }
                     } else {
                         return Err(CalcError::SyntaxError(index+1));
@@ -1336,7 +1340,7 @@ impl Calculator {
                 ch @ b'@' | ch @ b'$' => {
                     if !matches!(self.marker, Marker::Init) {
                         let err = "Custom prefix must be empty";
-                        return Err(CalcError::Custom(err));
+                        return Err(CalcError::CustomAt((index+1, err)));
                     } else {
                         self.state = State::Custom;
                         if ch == b'$' { action = Mutation::Modify };
@@ -1353,7 +1357,7 @@ impl Calculator {
                         let find = self.environ.functions.get(name).is_some();
                         if matches!(action, Mutation::Insert) && find {
                             let err = "Variable name already exists.";
-                            return Err(CalcError::Custom(err));
+                            return Err(CalcError::CustomAt((index+1, err)));
                         } else {
                             variable = Some(name);
                             self.environ.variables.insert(name.to_vec(), VarEntry::Unset);
@@ -1387,16 +1391,16 @@ impl Calculator {
                         }
                     } else {
                         let err = "Undefined deletion type";
-                        return Err(CalcError::Custom(err));
+                        return Err(CalcError::CustomAt((index+1, err)));
                     }
                 } else {
                     let err = "Only the $ prefix allows remove operations";
-                    return Err(CalcError::Custom(err));
+                    return Err(CalcError::CustomAt((index+1, err)));
                 },
                 ch @ b'P' | ch @ b'Y' | ch @ b'G' | ch @ b'L' | ch @ b'E' => {
                     if matches!(self.state, State::Custom) {
                         let err = "Custom name conflict with constants.";
-                        return Err(CalcError::Custom(err));
+                        return Err(CalcError::CustomAt((index+1, err)));
                     } else if matches!(self.marker, Marker::RParen | Marker::Const | Marker::Fact) {
                         self.eval_power_first()?;
                         self.implicit_mul();
@@ -1433,7 +1437,7 @@ impl Calculator {
         if matches!(self.state, State::Custom) {
             if let None = expression {
                 let err = "Invalid custom expression.";
-                Err(CalcError::Custom(err))
+                Err(CalcError::CustomAt((bytes.len(), err)))
             } else if let Some(name) = variable {
                 let var = expression.unwrap();
                 let user_val = match extract(var, &self.context, 0, var.len()) {
@@ -1445,7 +1449,7 @@ impl Calculator {
                     return Ok(Flow::Verify(("variable", name.to_vec())));
                 } else {
                     let err = "Custom variable name not found.";
-                    return Err(CalcError::Custom(err));
+                    return Err(CalcError::CustomAt((bytes.len(), err)));
                 }
             } else if let Some(name) = function {
                 let func = expression.unwrap();
@@ -1454,7 +1458,7 @@ impl Calculator {
                 if exprs.len() != 2 {
                     self.environ.functions.remove(name);
                     let err = "Custom functions require a verification case.";
-                    return Err(CalcError::Custom(err));
+                    return Err(CalcError::CustomAt((bytes.len(), err)));
                 }
                 let (expr, info) = (exprs[0].clone(), exprs[1].clone());
                 if let Some(value) = self.environ.functions.get_mut(name) {
@@ -1463,11 +1467,11 @@ impl Calculator {
                     return Ok(Flow::Verify(("function", name_info)));
                 } else {
                     let err = "Custom function name not found.";
-                    return Err(CalcError::Custom(err));
+                    return Err(CalcError::CustomAt((bytes.len(), err)));
                 }
             } else {
                 let err = "Undeclared variable or function";
-                Err(CalcError::Custom(err))
+                Err(CalcError::CustomAt((bytes.len(), err)))
             }
         } else {
             self.finish(bytes, params, locat, bytes.len())
