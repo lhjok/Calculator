@@ -46,7 +46,7 @@ enum Negate {
     Read,
 }
 
-#[derive(Clone)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Flow {
     Finish,
     Value(Float),
@@ -55,7 +55,7 @@ pub enum Flow {
     Break,
 }
 
-#[derive(Clone)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum VarEntry {
     Value(Float),
     Expr(Bytes),
@@ -754,12 +754,12 @@ impl Calculator {
 
     /// Checks whether a variable with the given `name` is defined in the environment.
     pub fn has_variable(&mut self, name: &[u8]) -> bool {
-        self.environ.variables.get(name).is_some()
+        self.environ.variables.contains_key(name)
     }
 
     /// Checks whether a function with the given `name` is defined in the environment.
     pub fn has_function(&mut self, name: &[u8]) -> bool {
-        self.environ.functions.get(name).is_some()
+        self.environ.functions.contains_key(name)
     }
 
     /// Removes all variables from the environment.
@@ -1490,7 +1490,7 @@ impl Calculator {
     pub fn set_variable<S: AsRef<[u8]>>(
         &mut self, name: S, value: Float,
     ) -> Result<Option<VarEntry>, CalcError> {
-        if self.environ.variables.get(name.as_ref()).is_none() {
+        if self.has_variable(name.as_ref()) {
             Ok(self.replace_variable(name, value))
         } else {
             let err = "Variable name already exists.";
@@ -1508,7 +1508,8 @@ impl Calculator {
             Err(_) => VarEntry::Expr(Arc::from(expr)),
         };
         let key = name.as_ref();
-        if let Some(value) = self.environ.variables.insert(key.to_vec(), user_val) {
+        self.environ.variables.insert(key.to_vec(), user_val);
+        if let Some(value) = self.environ.variables.get(key) {
             if let VarEntry::Expr(_) = value {
                 let result = self.parse(name.as_ref()).map_err(|error| {
                     self.reset(); self.remove_variable(key); error });
@@ -1517,7 +1518,7 @@ impl Calculator {
                     Flow::Info(format!("Custom variable stored and validated: {}", var))
                 } else { result } });
             } else if let VarEntry::Value(val) = value {
-                return Ok(Flow::Value(val));
+                return Ok(Flow::Value(val.to_owned()));
             }
         }
         let err = "Custom variable failed";
@@ -1528,7 +1529,7 @@ impl Calculator {
     pub fn set_variable_expr<S: AsRef<[u8]>>(
         &mut self, name: S, expr: S,
     ) -> Result<Flow, CalcError> {
-        if self.environ.variables.get(name.as_ref()).is_none() {
+        if self.has_variable(name.as_ref()) {
             self.replace_variable_expr(&name, &expr)
         } else {
             let err = "Variable name already exists.";
@@ -1544,16 +1545,13 @@ impl Calculator {
             let args = args.iter().map(|x| x.to_string()).collect::<Vec<String>>().join(",");
             let params = params.iter().map(|s| Arc::<[u8]>::from(s.as_bytes())).collect::<Vec<Bytes>>();
             let func = FuncEntry::from(params, Arc::from(expr.as_ref()));
-            if let Some(_) = self.environ.functions.insert(name.as_ref().to_vec(), func) {
-                let verify = format!("{}({})", str::from_utf8(name.as_ref()).unwrap(), args);
-                let result = self.parse(verify.as_ref()).map_err(|error| {
-                    self.reset(); self.remove_function(name.as_ref()); error });
-                result.map(|result| { if let Flow::Value(_) = result {
-                    Flow::Info(format!("Custom function stored and validated: {}", verify))
-                } else { result } })
-            } else {
-                Err(CalcError::Custom("Custom variable failed"))
-            }
+            self.environ.functions.insert(name.as_ref().to_vec(), func);
+            let verify = format!("{}({})", str::from_utf8(name.as_ref()).unwrap(), args);
+            let result = self.parse(verify.as_ref()).map_err(|error| {
+                self.reset(); self.remove_function(name.as_ref()); error });
+            result.map(|result| { if let Flow::Value(_) = result {
+                Flow::Info(format!("Custom function stored and validated: {}", verify))
+            } else { result } })
         } else {
             let err = "Argument count mismatch";
             Err(CalcError::Custom(err))
@@ -1564,7 +1562,7 @@ impl Calculator {
     pub fn define_function<S: AsRef<[u8]>>(
         &mut self, name: S, params: &[&str], args: &[f64], expr: S,
     ) -> Result<Flow, CalcError> {
-        if self.environ.functions.get(name.as_ref()).is_none() {
+        if self.has_function(name.as_ref()) {
             self.replace_function(&name, params, args, &expr)
         } else {
             let err = "Function name already exists.";
