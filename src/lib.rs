@@ -256,7 +256,7 @@ static MATH1: Map<&'static [u8], MathFn1> = phf_map! {
             let fac = Float::factorial(to_u32);
             Float::with_val(ctx.prec, fac).accuracy(ctx)
         } else {
-            let err = "Factorial Requires Expected Param < 10000";
+            let err = "Factorial input is out of supported range";
             Err(CalcError::DomainError((n, err)))
         }
     },
