@@ -1159,7 +1159,7 @@ impl Calculator {
                     if matches!(self.state, State::Custom) {
                         if matches!(self.marker, Marker::Char) {
                             let name = &bytes[locat..index];
-                            let find = self.environ.functions.get(name).is_some();
+                            let find = self.has_function(name);
                             if matches!(action, Mutation::Insert) && find {
                                 let err = "Function name already exists.";
                                 return Err(CalcError::CustomAt((index+1, err)));
@@ -1354,7 +1354,7 @@ impl Calculator {
                         break;
                     } else if matches!(self.marker, Marker::Char) {
                         let name = &bytes[locat..index];
-                        let find = self.environ.variables.get(name).is_some();
+                        let find = self.has_variable(name);
                         if matches!(action, Mutation::Insert) && find {
                             let err = "Variable name already exists.";
                             return Err(CalcError::CustomAt((index+1, err)));
