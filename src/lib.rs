@@ -1334,6 +1334,8 @@ impl Calculator {
                                 } else {
                                     return Err(CalcError::FuncArityMismatch((index+1, 2)));
                                 }
+                            } else {
+                                self.operator.pop().ok_or(CalcError::StackError)?;
                             }
                             let len = self.operator.len();
                             if matches!(self.negations[len], Negate::Record) {
