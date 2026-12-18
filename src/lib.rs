@@ -69,9 +69,9 @@ enum CustomItem {
 }
 
 #[derive(Clone)]
-enum Mutation {
-    Insert,
-    Modify,
+enum Mutability {
+    Immutable,
+    Mutable,
 }
 
 #[derive(Clone, Debug)]
@@ -356,7 +356,9 @@ pub struct FuncEntry {
 #[derive(Clone)]
 struct Environment {
     variables: HashMap<Vec<u8>, VarEntry>,
+    var_revert: HashMap<Vec<u8>, VarEntry>,
     functions: HashMap<Vec<u8>, FuncEntry>,
+    fun_revert: HashMap<Vec<u8>, FuncEntry>,
 }
 
 #[derive(Clone)]
@@ -664,7 +666,9 @@ impl Environment {
     fn new() -> Self {
         Self {
             variables: HashMap::new(),
+            var_revert: HashMap::new(),
             functions: HashMap::new(),
+            fun_revert: HashMap::new(),
         }
     }
 }
@@ -744,11 +748,13 @@ impl Calculator {
 
     /// Removes and returns the variable entry associated with `name`, if present.
     pub fn remove_variable(&mut self, name: &[u8]) -> Option<VarEntry> {
+        self.environ.var_revert.remove(name);
         self.environ.variables.remove(name)
     }
 
     /// Removes and returns the function entry associated with `name`, if present.
     pub fn remove_function(&mut self, name: &[u8]) -> Option<FuncEntry> {
+        self.environ.fun_revert.remove(name);
         self.environ.functions.remove(name)
     }
 
@@ -967,7 +973,11 @@ impl Calculator {
                                 str::from_utf8(parts[1]).unwrap()
                             } else { str::from_utf8(parts[0]).unwrap() };
                             let info = format!("Custom {} {} {}", v.0, s, name);
-                            return Ok(Flow::Info(info));
+                            if v.0 == "variable" {
+                                self.environ.var_revert.remove(parts[0]);
+                            } else if v.0 == "function" {
+                                self.environ.fun_revert.remove(parts[0]);
+                            } return Ok(Flow::Info(info));
                         } else {
                             return Ok(value);
                         },
@@ -975,11 +985,15 @@ impl Calculator {
                     Err(err) => if let Some(v) = &info {
                         if v.0 == "variable" {
                             self.environ.variables.remove(&v.1);
-                            return Err(err);
+                            if let Some(rollback) = self.environ.var_revert.remove(&v.1) {
+                                self.environ.variables.insert(v.1.clone(), rollback);
+                            } return Err(err);
                         } else if v.0 == "function" {
                             let func: Vec<&[u8]> = v.1.split(|&b| b == b'|').collect();
                             self.environ.functions.remove(func[0]);
-                            return Err(err);
+                            if let Some(rollback) = self.environ.fun_revert.remove(&v.1) {
+                                self.environ.functions.insert(v.1.clone(), rollback);
+                            } return Err(err);
                         }
                     } else {
                         return Err(err);
@@ -1027,7 +1041,7 @@ impl Calculator {
         let mut variable: Option<&[u8]> = None;
         let mut function: Option<&[u8]> = None;
         let mut expression: Option<&[u8]> = None;
-        let mut action: Mutation = Mutation::Insert;
+        let mut action: Mutability = Mutability::Immutable;
         let mut scratch = Float::new(self.context.prec);
         for (index, &valid) in bytes.iter().enumerate() {
             match valid {
@@ -1160,16 +1174,19 @@ impl Calculator {
                         if matches!(self.marker, Marker::Char) {
                             let name = &bytes[locat..index];
                             let find = self.has_function(name);
-                            if matches!(action, Mutation::Insert) && find {
+                            if matches!(action, Mutability::Immutable) && find {
                                 let err = "Function name already exists.";
                                 return Err(CalcError::CustomAt((index+1, err)));
+                            } else if find {
+                                let old = self.environ.functions.insert(name.to_vec(), FuncEntry::new());
+                                self.environ.fun_revert.insert(name.to_vec(), old.unwrap());
                             } else {
-                                function = Some(name);
                                 self.environ.functions.insert(name.to_vec(), FuncEntry::new());
-                                self.marker = Marker::LParen;
-                                locat = index + 1;
-                                continue;
                             }
+                            function = Some(name);
+                            self.marker = Marker::LParen;
+                            locat = index + 1;
+                            continue;
                         } else {
                             return Err(CalcError::SyntaxError(index+1));
                         }
@@ -1343,7 +1360,7 @@ impl Calculator {
                         return Err(CalcError::CustomAt((index+1, err)));
                     } else {
                         self.state = State::Custom;
-                        if ch == b'$' { action = Mutation::Modify };
+                        if ch == b'$' { action = Mutability::Mutable };
                         locat = index + 1;
                         continue;
                     }
@@ -1355,26 +1372,30 @@ impl Calculator {
                     } else if matches!(self.marker, Marker::Char) {
                         let name = &bytes[locat..index];
                         let find = self.has_variable(name);
-                        if matches!(action, Mutation::Insert) && find {
+                        if matches!(action, Mutability::Immutable) && find {
                             let err = "Variable name already exists.";
                             return Err(CalcError::CustomAt((index+1, err)));
+                        } else if find {
+                            let old = self.environ.variables.insert(name.to_vec(), VarEntry::Unset);
+                            self.environ.var_revert.insert(name.to_vec(), old.unwrap());
                         } else {
-                            variable = Some(name);
                             self.environ.variables.insert(name.to_vec(), VarEntry::Unset);
-                            expression = Some(&bytes[index+1..]);
-                            break;
                         }
+                        variable = Some(name);
+                        expression = Some(&bytes[index+1..]);
+                        break;
                     } else {
                         return Err(CalcError::SyntaxError(index+1));
                     }
                 } else {
                     return self.finish(bytes, params, locat, index);
                 },
-                b':' => if matches!(action, Mutation::Modify) {
+                b':' => if matches!(action, Mutability::Mutable) {
                     let del_name = &bytes[index+1..];
                     let del_type = &bytes[locat..index];
                     if matches!(del_type, b"var") {
                         if self.environ.variables.remove(del_name).is_some() {
+                            self.environ.var_revert.remove(del_name);
                             let key = str::from_utf8(del_name).unwrap();
                             let info = format!("Removed variable ${}", key);
                             self.reset(); return Ok(Flow::Info(info));
@@ -1383,6 +1404,7 @@ impl Calculator {
                         }
                     } else if matches!(del_type, b"fn" | b"fun" | b"func") {
                         if self.environ.functions.remove(del_name).is_some() {
+                            self.environ.fun_revert.remove(del_name);
                             let key = str::from_utf8(del_name).unwrap();
                             let info = format!("Removed function ${}()", key);
                             self.reset(); return Ok(Flow::Info(info));
@@ -1458,7 +1480,9 @@ impl Calculator {
                 if exprs.len() != 2 {
                     self.environ.functions.remove(name);
                     let err = "Custom functions require a verification case.";
-                    return Err(CalcError::CustomAt((bytes.len(), err)));
+                    if let Some(rollback) = self.environ.fun_revert.remove(name) {
+                        self.environ.functions.insert(name.to_vec(), rollback);
+                    } return Err(CalcError::CustomAt((bytes.len(), err)));
                 }
                 let (expr, info) = (exprs[0].clone(), exprs[1].clone());
                 if let Some(value) = self.environ.functions.get_mut(name) {
@@ -1508,11 +1532,13 @@ impl Calculator {
             Err(_) => VarEntry::Expr(Arc::from(expr)),
         };
         let key = name.as_ref();
-        self.environ.variables.insert(key.to_vec(), user_val);
+        let old = self.environ.variables.insert(key.to_vec(), user_val);
         if let Some(value) = self.environ.variables.get(key) {
             if let VarEntry::Expr(_) = value {
                 let result = self.parse(name.as_ref()).map_err(|error| {
-                    self.reset(); self.remove_variable(key); error });
+                    self.remove_variable(key); if let Some(rollback) = old {
+                        self.environ.variables.insert(key.to_vec(), rollback);
+                    } self.reset(); error });
                 return result.map(|result| { if let Flow::Value(_) = result {
                     let var = str::from_utf8(key).unwrap();
                     Flow::Info(format!("Custom variable stored and validated: {}", var))
@@ -1542,13 +1568,16 @@ impl Calculator {
         &mut self, name: S, params: &[&str], args: &[f64], expr: S,
     ) -> Result<Flow, CalcError> {
         if params.len() == args.len() {
+            let func_name = name.as_ref();
             let args = args.iter().map(|x| x.to_string()).collect::<Vec<String>>().join(",");
             let params = params.iter().map(|s| Arc::<[u8]>::from(s.as_bytes())).collect::<Vec<Bytes>>();
             let func = FuncEntry::from(params, Arc::from(expr.as_ref()));
-            self.environ.functions.insert(name.as_ref().to_vec(), func);
-            let verify = format!("{}({})", str::from_utf8(name.as_ref()).unwrap(), args);
+            let old = self.environ.functions.insert(func_name.to_vec(), func);
+            let verify = format!("{}({})", str::from_utf8(func_name).unwrap(), args);
             let result = self.parse(verify.as_ref()).map_err(|error| {
-                self.reset(); self.remove_function(name.as_ref()); error });
+                self.remove_function(func_name); if let Some(rollback) = old {
+                    self.environ.functions.insert(func_name.to_vec(), rollback);
+                } self.reset(); error });
             result.map(|result| { if let Flow::Value(_) = result {
                 Flow::Info(format!("Custom function stored and validated: {}", verify))
             } else { result } })
