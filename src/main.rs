@@ -124,7 +124,9 @@ fn handle_key(
                             Some(Message::Func(String::from("_")))
                         } else { Some(operator(String::from("-"))) },
                         '*' => Some(operator(String::from("×"))),
-                        '/' => Some(operator(String::from("÷"))),
+                        '/' => if modi.shift() {
+                            Some(Message::Func(String::from("?")))
+                        } else { Some(operator(String::from("÷"))) },
                         ch @ '0'..='9' | ch @ '.' => { match ch {
                             '1' => if modi.shift() {
                                 Some(operator(String::from("!")))
@@ -150,7 +152,9 @@ fn handle_key(
                             '0' => if modi.shift() {
                                 Some(operator(String::from(")")))
                             } else { Some(Message::Digit(String::from("0"))) },
-                            '.' => Some(operator(String::from("."))),
+                            '.' => if modi.shift() {
+                                Some(Message::Func(String::from(">")))
+                            } else { Some(operator(String::from("."))) },
                             _ => Some(Message::Digit(ch.to_string())),
                         }},
                         ch @ 'a'..='z' => { match ch {
@@ -180,7 +184,9 @@ fn handle_key(
                         ';' => if modi.shift() {
                             Some(Message::Func(String::from(":")))
                         } else { Some(Message::Func(String::from(":"))) },
-                        ',' => Some(Message::Func(String::from(","))),
+                        ',' => if modi.shift() {
+                            Some(Message::Func(String::from("<")))
+                        } else { Some(Message::Func(String::from(","))) },
                         '=' => if modi.shift() {
                             Some(operator(String::from("+")))
                         } else { Some(operator(String::from("="))) },

@@ -2,6 +2,7 @@ use std::cmp::max;
 use std::error::Error;
 use std::sync::Arc;
 use std::collections::HashMap;
+use std::cmp::Ordering;
 use std::fmt::{
     Display, Formatter,
     Result as FmtResult,
@@ -25,6 +26,7 @@ enum Marker {
     LParen,
     RParen,
     Comma,
+    Cond,
     Char,
     Func,
     Var,
@@ -37,6 +39,7 @@ enum State {
     Operator,
     Operand,
     Custom,
+    Branch,
 }
 
 #[derive(Clone)]
@@ -55,6 +58,16 @@ pub enum Flow {
     Break,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CmpOp {
+    Lt, // <
+    Le, // <=
+    Eq, // ==
+    Ne, // !=
+    Ge, // >=
+    Gt, // >
+}
+
 #[derive(Debug, PartialEq, Clone)]
 pub enum VarEntry {
     Value(Float),
@@ -65,6 +78,7 @@ pub enum VarEntry {
 #[derive(Clone)]
 enum CustomItem {
     Var(CustomVar),
+    Cond(Option<Branch>),
     Func(CustomFn),
 }
 
@@ -327,6 +341,15 @@ static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
         v1.yn(to_i32).accuracy(ctx)
     },
 };
+
+#[derive(Clone)]
+struct Branch {
+    locat: usize,
+    value: Vec<Float>,
+    operator: Option<CmpOp>,
+    lhs_expr: Bytes,
+    rhs_expr: Bytes,
+}
 
 #[derive(Clone)]
 struct ArgBind {
@@ -626,6 +649,33 @@ impl StringExt for String {
     }
 }
 
+impl CmpOp {
+    #[inline]
+    pub fn matches(self, ord: Option<Ordering>) -> bool {
+        match (self, ord) {
+            (Self::Lt, Some(Ordering::Less)) => true,
+            (Self::Ge, Some(Ordering::Greater | Ordering::Equal)) => true,
+            (Self::Ne, Some(Ordering::Less | Ordering::Greater) | None) => true,
+            (Self::Le, Some(Ordering::Less | Ordering::Equal)) => true,
+            (Self::Gt, Some(Ordering::Greater)) => true,
+            (Self::Eq, Some(Ordering::Equal)) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Branch {
+    fn new() -> Self {
+        Self {
+            operator: None,
+            lhs_expr: Arc::new([]),
+            rhs_expr: Arc::new([]),
+            value: Vec::new(),
+            locat: 0,
+        }
+    }
+}
+
 impl FuncEntry {
     fn new() -> Self {
         Self {
@@ -872,12 +922,10 @@ impl Calculator {
                 if self.custom_items.is_empty() {
                     self.locat += index;
                 } else {
-                    let user = self.custom_items.last_mut().unwrap();
-                    if let CustomItem::Var(var) = user {
-                        var.locat += index;
-                    } else {
-                        let err = "Expected User-Defined Variable";
-                        return Err(CalcError::CustomAt((index, err)));
+                    let err = "Expected User-Defined Variable";
+                    match self.custom_items.last_mut() {
+                        Some(CustomItem::Var(var)) => var.locat += index,
+                        _ => return Err(CalcError::CustomAt((index, err))),
                     }
                 }
                 let value = CustomVar::from(expr.clone());
@@ -931,6 +979,10 @@ impl Calculator {
             match self.custom_items.last().unwrap() {
                 CustomItem::Func(_) => {
                     self.marker = Marker::Func;
+                    Ok(Flow::Finish)
+                },
+                CustomItem::Cond(_) => {
+                    self.marker = Marker::Cond;
                     Ok(Flow::Finish)
                 },
                 CustomItem::Var(_) => {
@@ -1016,6 +1068,27 @@ impl Calculator {
                             Err(err) => return Err(err),
                         }
                     },
+                    CustomItem::Cond(branch) => {
+                        if let Some(cond) = branch {
+                            let vals = cond.value;
+                            let value = vals[0].partial_cmp(&vals[1]);
+                            let op = cond.operator.unwrap();
+                            let expr = if op.matches(value) {
+                                cond.lhs_expr } else { cond.rhs_expr };
+                            match self.parse_scope(expr.as_ref(), None) {
+                                Ok(val) => if let Flow::Break = val {
+                                    continue;
+                                } else if let Flow::Finish = val {
+                                    self.custom_items.pop();
+                                    continue;
+                                },
+                                Err(err) => return Err(err),
+                            }
+                        } else {
+                            let info = "Branch data is empty.";
+                            return Err(CalcError::Custom(info));
+                        }
+                    },
                     CustomItem::Var(var) => {
                         let expression: &[u8] = var.expression.as_ref();
                         let bytes = &expression[var.locat..];
@@ -1038,6 +1111,7 @@ impl Calculator {
         &mut self, bytes: &[u8], params: Option<&ArgBind>,
     ) -> Result<Flow, CalcError> {
         let mut locat: usize = 0;
+        let mut cond: Option<Branch> = None;
         let mut variable: Option<&[u8]> = None;
         let mut function: Option<&[u8]> = None;
         let mut expression: Option<&[u8]> = None;
@@ -1072,7 +1146,9 @@ impl Calculator {
                             continue;
                         }
                     }
-                    if matches!(self.marker, Marker::Negate) {
+                    if matches!(self.marker, Marker::Cond) {
+                        return Err(CalcError::SyntaxError(index+1));
+                    } else if matches!(self.marker, Marker::Negate) {
                         self.is_resize_neg(self.operator.len());
                         self.negations[self.operator.len()] = Negate::Record;
                         locat = index;
@@ -1142,15 +1218,53 @@ impl Calculator {
                     locat = index + 1;
                     continue;
                 },
+                ch @ b'<' | ch @ b'>' => {
+                    if matches!(self.state, State::Custom) {
+                        let err = "Custom name conflicts with comparison operator.";
+                        return Err(CalcError::CustomAt((index+1, err)));
+                    } else if matches!(self.state, State::Operator | State::Initial) {
+                        if matches!(self.marker, Marker::Char) {
+                            if let Some(break_res) = self.parse_user_custom(
+                                bytes, params, locat, index, |this, value| {
+                                this.numbers.push(value); Ok(None)
+                            })? { return Ok(break_res); }
+                        } else if matches!(self.marker, Marker::Number) {
+                            let value = extract(bytes, &self.context, locat, index)?;
+                            self.numbers.push(value);
+                        } else {
+                            return Err(CalcError::SyntaxError(index+1));
+                        }
+                    }
+                    if &bytes[index+1..index+2] != b"=" {
+                        let mut branch = Branch::new();
+                        let cmp_op = if ch == b'<' { CmpOp::Lt } else { CmpOp::Gt };
+                        let numbers = self.numbers.pop().ok_or(CalcError::StackError)?;
+                        branch.operator = Some(cmp_op);
+                        branch.value.push(numbers);
+                        cond = Some(branch);
+                        self.state = State::Branch;
+                        self.marker = Marker::Cond;
+                        locat = index + 1;
+                        continue;
+                    }
+                    self.state = State::Operand;
+                    self.marker = Marker::Cond;
+                    locat = index;
+                    continue;
+                },
                 b'!' => {
-                    let func = MATH1.get(b"fac").unwrap();
                     if matches!(self.state, State::Custom) {
                         let err = "Custom name conflicts with factorial symbol.";
                         return Err(CalcError::CustomAt((index+1, err)));
+                    } else if &bytes[index+1..index+2] == b"=" {
+                        self.marker = Marker::Cond;
+                        locat = index; continue;
                     } else if matches!(self.state, State::Operand) {
+                        let func = MATH1.get(b"fac").unwrap();
                         let value = self.numbers.pop().ok_or(CalcError::StackError)?;
                         self.numbers.push(func(value, &mut scratch, &self.context, index)?);
                     } else if matches!(self.state, State::Operator | State::Initial) {
+                        let func = MATH1.get(b"fac").unwrap();
                         if matches!(self.marker, Marker::Char) {
                             if let Some(break_res) = self.parse_user_custom(
                                 bytes, params, locat, index, |this, value| {
@@ -1163,6 +1277,8 @@ impl Calculator {
                         } else {
                             return Err(CalcError::SyntaxError(index+1));
                         }
+                    } else if matches!(self.state, State::Branch) {
+                        return Err(CalcError::SyntaxError(index+1));
                     }
                     self.state = State::Operand;
                     self.marker = Marker::Fact;
@@ -1281,7 +1397,7 @@ impl Calculator {
                                 locat = index + 1;
                                 continue;
                             }
-                            if matches!(self.marker, Marker::Func) {
+                            if matches!(self.marker, Marker::Func | Marker::Cond) {
                                 self.operator.pop().ok_or(CalcError::StackError)?;
                                 let mut func_val = self.numbers.pop().ok_or(CalcError::StackError)?;
                                 self.apply_unary_minus(&mut func_val);
@@ -1297,12 +1413,10 @@ impl Calculator {
                                     if self.custom_items.is_empty() {
                                         self.locat += index;
                                     } else {
-                                        let user = self.custom_items.last_mut().unwrap();
-                                        if let CustomItem::Func(fun) = user {
-                                            fun.locat += index;
-                                        } else {
-                                            let err = "Expected User-Defined Function";
-                                            return Err(CalcError::CustomAt((index+1, err)));
+                                        let err = "Expected User-Defined Function";
+                                        match self.custom_items.last_mut() {
+                                            Some(CustomItem::Func(fun)) => fun.locat += index,
+                                            _ => return Err(CalcError::CustomAt((index+1, err))),
                                         }
                                     }
                                     self.custom_items.push(CustomItem::Func(value));
@@ -1367,59 +1481,142 @@ impl Calculator {
                         continue;
                     }
                 },
-                b'=' => if matches!(self.state, State::Custom) {
-                    if matches!(self.marker, Marker::RParen) {
-                        expression = Some(&bytes[index+1..]);
-                        break;
-                    } else if matches!(self.marker, Marker::Char) {
-                        let name = &bytes[locat..index];
-                        let find = self.has_variable(name);
-                        if matches!(action, Mutability::Immutable) && find {
-                            let err = "Variable name already exists.";
-                            return Err(CalcError::CustomAt((index+1, err)));
-                        } else if find {
-                            let old = self.environ.variables.insert(name.to_vec(), VarEntry::Unset);
-                            self.environ.var_revert.insert(name.to_vec(), old.unwrap());
+                b'=' => {
+                    if matches!(self.state, State::Custom) {
+                        if matches!(self.marker, Marker::RParen) {
+                            expression = Some(&bytes[index+1..]);
+                            break;
+                        } else if matches!(self.marker, Marker::Char) {
+                            let name = &bytes[locat..index];
+                            let find = self.has_variable(name);
+                            if matches!(action, Mutability::Immutable) && find {
+                                let err = "Variable name already exists.";
+                                return Err(CalcError::CustomAt((index+1, err)));
+                            } else if find {
+                                let old = self.environ.variables.insert(name.to_vec(), VarEntry::Unset);
+                                self.environ.var_revert.insert(name.to_vec(), old.unwrap());
+                            } else {
+                                self.environ.variables.insert(name.to_vec(), VarEntry::Unset);
+                            }
+                            variable = Some(name);
+                            expression = Some(&bytes[index+1..]);
+                            break;
                         } else {
-                            self.environ.variables.insert(name.to_vec(), VarEntry::Unset);
+                            return Err(CalcError::SyntaxError(index+1));
                         }
-                        variable = Some(name);
-                        expression = Some(&bytes[index+1..]);
-                        break;
+                    } else if &bytes[index+1..index+2] == b"=" {
+                        self.marker = Marker::Cond;
+                        locat = index; continue;
+                    } else if matches!(self.marker, Marker::Cond) {
+                        let operator = &bytes[locat..index+1];
+                        let cmp_op = match operator {
+                            b"<=" => Some(CmpOp::Le), b">=" => Some(CmpOp::Ge),
+                            b"==" => Some(CmpOp::Eq), b"!=" => Some(CmpOp::Ne),
+                            _ => None,
+                        };
+                        let mut branch = Branch::new();
+                        let numbers = self.numbers.pop().ok_or(CalcError::StackError)?;
+                        branch.operator = cmp_op;
+                        branch.value.push(numbers);
+                        cond = Some(branch);
+                        self.state = State::Branch;
+                        self.marker = Marker::Cond;
+                        locat = index + 1;
+                        continue;
+                    } else {
+                        return self.finish(bytes, params, locat, index);
+                    }
+                },
+                b'?' => {
+                    if matches!(self.state, State::Custom) {
+                        let err = "Custom name conflicts with conditional operator.";
+                        return Err(CalcError::CustomAt((index+1, err)));
+                    } else if matches!(self.state, State::Branch) {
+                        if matches!(self.marker, Marker::Char) {
+                            if let Some(break_res) = self.parse_user_custom(
+                                bytes, params, locat, index, |this, value| {
+                                this.numbers.push(value); Ok(None)
+                            })? { return Ok(break_res); }
+                        } else if matches!(self.marker, Marker::Number) {
+                            let value = extract(bytes, &self.context, locat, index)?;
+                            self.numbers.push(value);
+                        } else {
+                            return Err(CalcError::SyntaxError(index+1));
+                        }
+                        let full = &bytes[index+1..];
+                        let (mut lparen, mut rparen) = (0, 0);
+                        let expr_end = full.iter().position(|x| {
+                            if *x == b'(' { lparen += 1
+                            } else if *x == b')' { rparen += 1 }
+                            *x == b')' && rparen > lparen
+                        });
+                        let expr_len: usize;
+                        let full_expr = if let Some(end) = expr_end {
+                            expr_len = end; &bytes[index+1..end]
+                        } else { expr_len = bytes.len(); &bytes[index+1..] };
+                        if let Some(end) = full_expr.iter().position(|x| *x == b':') {
+                            let lhs_expr = &full_expr[..end];
+                            let rhs_expr = &full_expr[end+1..];
+                            if let Some(branch) = &mut cond {
+                                branch.lhs_expr = Arc::from(lhs_expr);
+                                branch.value.push(self.numbers.pop().ok_or(CalcError::StackError)?);
+                                branch.rhs_expr = Arc::from(rhs_expr);
+                            } else {
+                                return Err(CalcError::SyntaxError(index+1));
+                            }
+                            if self.custom_items.is_empty() {
+                                self.locat += expr_len;
+                            } else {
+                                let info = "Branch data is empty.";
+                                let cond_err = Err(CalcError::CustomAt((index+1, info)));
+                                let err = "Expected User-Defined Branch";
+                                match self.custom_items.last_mut() {
+                                    Some(CustomItem::Cond(Some(cond))) => cond.locat += expr_len,
+                                    Some(CustomItem::Cond(None)) => { return cond_err }
+                                    _ => return Err(CalcError::CustomAt((index+1, err))),
+                                }
+                            }
+                            self.custom_items.push(CustomItem::Cond(cond));
+                            self.state = State::Initial;
+                            self.marker = Marker::Init;
+                            return Ok(Flow::Break);
+                        } else {
+                            return Err(CalcError::SyntaxError(index+1));
+                        }
                     } else {
                         return Err(CalcError::SyntaxError(index+1));
                     }
-                } else {
-                    return self.finish(bytes, params, locat, index);
                 },
-                b':' => if matches!(action, Mutability::Mutable) {
-                    let del_name = &bytes[index+1..];
-                    let del_type = &bytes[locat..index];
-                    if matches!(del_type, b"var") {
-                        if self.environ.variables.remove(del_name).is_some() {
-                            self.environ.var_revert.remove(del_name);
-                            let key = str::from_utf8(del_name).unwrap();
-                            let info = format!("Removed variable ${}", key);
-                            self.reset(); return Ok(Flow::Info(info));
+                b':' => {
+                    if matches!(action, Mutability::Mutable) {
+                        let del_name = &bytes[index+1..];
+                        let del_type = &bytes[locat..index];
+                        if matches!(del_type, b"var") {
+                            if self.environ.variables.remove(del_name).is_some() {
+                                self.environ.var_revert.remove(del_name);
+                                let key = str::from_utf8(del_name).unwrap();
+                                let info = format!("Removed variable ${}", key);
+                                self.reset(); return Ok(Flow::Info(info));
+                            } else {
+                                return Err(CalcError::UndefinedVariable((index+1, bytes.len())));
+                            }
+                        } else if matches!(del_type, b"fn" | b"fun" | b"func") {
+                            if self.environ.functions.remove(del_name).is_some() {
+                                self.environ.fun_revert.remove(del_name);
+                                let key = str::from_utf8(del_name).unwrap();
+                                let info = format!("Removed function ${}()", key);
+                                self.reset(); return Ok(Flow::Info(info));
+                            } else {
+                                return Err(CalcError::UndefinedFunction((index+1, bytes.len())));
+                            }
                         } else {
-                            return Err(CalcError::UndefinedVariable((index+1, bytes.len())));
-                        }
-                    } else if matches!(del_type, b"fn" | b"fun" | b"func") {
-                        if self.environ.functions.remove(del_name).is_some() {
-                            self.environ.fun_revert.remove(del_name);
-                            let key = str::from_utf8(del_name).unwrap();
-                            let info = format!("Removed function ${}()", key);
-                            self.reset(); return Ok(Flow::Info(info));
-                        } else {
-                            return Err(CalcError::UndefinedFunction((index+1, bytes.len())));
+                            let err = "Undefined deletion type";
+                            return Err(CalcError::CustomAt((index+1, err)));
                         }
                     } else {
-                        let err = "Undefined deletion type";
+                        let err = "Only the $ prefix allows remove operations";
                         return Err(CalcError::CustomAt((index+1, err)));
                     }
-                } else {
-                    let err = "Only the $ prefix allows remove operations";
-                    return Err(CalcError::CustomAt((index+1, err)));
                 },
                 ch @ b'P' | ch @ b'Y' | ch @ b'G' | ch @ b'L' | ch @ b'E' => {
                     if matches!(self.state, State::Custom) {
