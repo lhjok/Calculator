@@ -1233,7 +1233,8 @@ impl Calculator {
                             return Err(CalcError::SyntaxError(index+1));
                         }
                     }
-                    if !matches!(&bytes[index..index+2], b"<=" | b">=") {
+                    let bytes_len = bytes.len() > index+2;
+                    if bytes_len && !matches!(&bytes[index..index+2], b"<=" | b">=") {
                         let mut branch = Branch::new();
                         let cmp_op = if ch == b'<' { CmpOp::Lt } else { CmpOp::Gt };
                         let numbers = self.numbers.pop().ok_or(CalcError::StackError)?;
