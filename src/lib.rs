@@ -1254,7 +1254,21 @@ impl Calculator {
                     if matches!(self.state, State::Custom) {
                         let err = "Custom name conflicts with factorial symbol.";
                         return Err(CalcError::CustomAt((index+1, err)));
-                    } else if matches!(&bytes[index..index+2], b"!=") {
+                    } else if bytes.len() > index+2 && matches!(&bytes[index..index+2], b"!=") {
+                        if matches!(self.state, State::Operator | State::Initial) {
+                            if matches!(self.marker, Marker::Char) {
+                                if let Some(break_res) = self.parse_user_custom(
+                                    bytes, params, locat, index, |this, value| {
+                                    this.numbers.push(value); Ok(None)
+                                })? { return Ok(break_res); }
+                            } else if matches!(self.marker, Marker::Number) {
+                                let value = extract(bytes, &self.context, locat, index)?;
+                                self.numbers.push(value);
+                            } else {
+                                return Err(CalcError::SyntaxError(index+1));
+                            }
+                        }
+                        self.state = State::Operand;
                         self.marker = Marker::Cond;
                         locat = index; continue;
                     } else if matches!(self.state, State::Operand) {
@@ -1502,7 +1516,21 @@ impl Calculator {
                         } else {
                             return Err(CalcError::SyntaxError(index+1));
                         }
-                    } else if matches!(&bytes[index..index+2], b"==") {
+                    } else if bytes.len() > index+2 && matches!(&bytes[index..index+2], b"==") {
+                        if matches!(self.state, State::Operator | State::Initial) {
+                            if matches!(self.marker, Marker::Char) {
+                                if let Some(break_res) = self.parse_user_custom(
+                                    bytes, params, locat, index, |this, value| {
+                                    this.numbers.push(value); Ok(None)
+                                })? { return Ok(break_res); }
+                            } else if matches!(self.marker, Marker::Number) {
+                                let value = extract(bytes, &self.context, locat, index)?;
+                                self.numbers.push(value);
+                            } else {
+                                return Err(CalcError::SyntaxError(index+1));
+                            }
+                        }
+                        self.state = State::Operand;
                         self.marker = Marker::Cond;
                         locat = index; continue;
                     } else if matches!(self.marker, Marker::Cond) {
