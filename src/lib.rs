@@ -1506,7 +1506,7 @@ impl Calculator {
                         self.marker = Marker::Cond;
                         locat = index; continue;
                     } else if matches!(self.marker, Marker::Cond) {
-                        let operator = &bytes[locat..index+1];
+                        let operator = &bytes[locat..index+2];
                         let cmp_op = match operator {
                             b"<=" => Some(CmpOp::Le), b">=" => Some(CmpOp::Ge),
                             b"==" => Some(CmpOp::Eq), b"!=" => Some(CmpOp::Ne),
