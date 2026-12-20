@@ -1146,9 +1146,7 @@ impl Calculator {
                             continue;
                         }
                     }
-                    if matches!(self.marker, Marker::Cond) {
-                        return Err(CalcError::SyntaxError(index+1));
-                    } else if matches!(self.marker, Marker::Negate) {
+                    if matches!(self.marker, Marker::Negate) {
                         self.is_resize_neg(self.operator.len());
                         self.negations[self.operator.len()] = Negate::Record;
                         locat = index;
@@ -1235,7 +1233,7 @@ impl Calculator {
                             return Err(CalcError::SyntaxError(index+1));
                         }
                     }
-                    if &bytes[index+1..index+2] != b"=" {
+                    if !matches!(&bytes[index..index+2], b"<=" | b">=") {
                         let mut branch = Branch::new();
                         let cmp_op = if ch == b'<' { CmpOp::Lt } else { CmpOp::Gt };
                         let numbers = self.numbers.pop().ok_or(CalcError::StackError)?;
@@ -1256,7 +1254,7 @@ impl Calculator {
                     if matches!(self.state, State::Custom) {
                         let err = "Custom name conflicts with factorial symbol.";
                         return Err(CalcError::CustomAt((index+1, err)));
-                    } else if &bytes[index+1..index+2] == b"=" {
+                    } else if matches!(&bytes[index..index+2], b"!=") {
                         self.marker = Marker::Cond;
                         locat = index; continue;
                     } else if matches!(self.state, State::Operand) {
@@ -1504,7 +1502,7 @@ impl Calculator {
                         } else {
                             return Err(CalcError::SyntaxError(index+1));
                         }
-                    } else if &bytes[index+1..index+2] == b"=" {
+                    } else if matches!(&bytes[index..index+2], b"==") {
                         self.marker = Marker::Cond;
                         locat = index; continue;
                     } else if matches!(self.marker, Marker::Cond) {
