@@ -1541,20 +1541,20 @@ impl Calculator {
                         } else {
                             return Err(CalcError::SyntaxError(index+1));
                         }
-                        let full = &bytes[index+1..];
+                        let cond_tail = &bytes[index+1..];
                         let (mut lparen, mut rparen) = (0, 0);
-                        let expr_end = full.iter().position(|x| {
+                        let cond_end = cond_tail.iter().position(|x| {
                             if *x == b'(' { lparen += 1
                             } else if *x == b')' { rparen += 1 }
                             *x == b')' && rparen > lparen
                         });
-                        let expr_len: usize;
-                        let full_expr = if let Some(end) = expr_end {
-                            expr_len = end; &bytes[index+1..end]
-                        } else { expr_len = bytes.len(); &bytes[index+1..] };
-                        if let Some(end) = full_expr.iter().position(|x| *x == b':') {
-                            let lhs_expr = &full_expr[..end];
-                            let rhs_expr = &full_expr[end+1..];
+                        let cond_len: usize;
+                        let exprs = if let Some(end) = cond_end {
+                            cond_len = index+1+end; &cond_tail[..end]
+                        } else { cond_len = bytes.len(); cond_tail };
+                        if let Some(end) = exprs.iter().position(|x| *x == b':') {
+                            let lhs_expr = &exprs[..end];
+                            let rhs_expr = &exprs[end+1..];
                             if let Some(branch) = &mut cond {
                                 branch.lhs_expr = Arc::from(lhs_expr);
                                 branch.value.push(self.numbers.pop().ok_or(CalcError::StackError)?);
@@ -1563,13 +1563,13 @@ impl Calculator {
                                 return Err(CalcError::SyntaxError(index+1));
                             }
                             if self.custom_items.is_empty() {
-                                self.locat += expr_len;
+                                self.locat += cond_len;
                             } else {
                                 let info = "Branch data is empty.";
                                 let cond_err = Err(CalcError::CustomAt((index+1, info)));
                                 let err = "Expected User-Defined Branch";
                                 match self.custom_items.last_mut() {
-                                    Some(CustomItem::Cond(Some(cond))) => cond.locat += expr_len,
+                                    Some(CustomItem::Cond(Some(cond))) => cond.locat += cond_len,
                                     Some(CustomItem::Cond(None)) => { return cond_err }
                                     _ => return Err(CalcError::CustomAt((index+1, err))),
                                 }
