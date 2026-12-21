@@ -903,7 +903,7 @@ impl Calculator {
         }
     }
 
-    fn get_user_custom<F>(
+    fn handle_user_custom<F>(
         &mut self, bytes: &[u8], params: Option<&ArgBind>,
         locat: usize, index: usize, eval_factorial: F
     ) -> Result<Option<Flow>, CalcError> 
@@ -960,7 +960,7 @@ impl Calculator {
         }
         if matches!(self.state, State::Operator | State::Initial) {
             if matches!(self.marker, Marker::Char) {
-                if let Some(break_res) = self.get_user_custom(
+                if let Some(break_res) = self.handle_user_custom(
                     expr, params, locat, end_idx, |this, value| {
                     this.numbers.push(value); Ok(None)
                 })? { return Ok(break_res); }
@@ -1189,7 +1189,7 @@ impl Calculator {
                     }
                     if matches!(self.state, State::Operator | State::Initial) {
                         if matches!(self.marker, Marker::Char) {
-                            if let Some(break_res) = self.get_user_custom(
+                            if let Some(break_res) = self.handle_user_custom(
                                 bytes, params, locat, index, |this, value| {
                                 this.numbers.push(value); Ok(None)
                             })? { return Ok(break_res); }
@@ -1230,7 +1230,7 @@ impl Calculator {
                         return Err(CalcError::CustomAt((index+1, err)));
                     } else if matches!(self.state, State::Operator | State::Initial) {
                         if matches!(self.marker, Marker::Char) {
-                            if let Some(break_res) = self.get_user_custom(
+                            if let Some(break_res) = self.handle_user_custom(
                                 bytes, params, locat, index, |this, value| {
                                 this.numbers.push(value); Ok(None)
                             })? { return Ok(break_res); }
@@ -1266,7 +1266,7 @@ impl Calculator {
                     } else if bytes.len() > index+2 && matches!(&bytes[index..index+2], b"!=") {
                         if matches!(self.state, State::Operator | State::Initial) {
                             if matches!(self.marker, Marker::Char) {
-                                if let Some(break_res) = self.get_user_custom(
+                                if let Some(break_res) = self.handle_user_custom(
                                     bytes, params, locat, index, |this, value| {
                                     this.numbers.push(value); Ok(None)
                                 })? { return Ok(break_res); }
@@ -1287,7 +1287,7 @@ impl Calculator {
                     } else if matches!(self.state, State::Operator | State::Initial) {
                         let func = MATH1.get(b"fac").unwrap();
                         if matches!(self.marker, Marker::Char) {
-                            if let Some(break_res) = self.get_user_custom(
+                            if let Some(break_res) = self.handle_user_custom(
                                 bytes, params, locat, index, |this, value| {
                                 let value = func(value, &mut scratch, &this.context, index)?;
                                 this.numbers.push(value); Ok(None)
@@ -1391,7 +1391,7 @@ impl Calculator {
                         }
                     } else if matches!(self.state, State::Operator | State::Initial) {
                         if matches!(self.marker, Marker::Char) {
-                            if let Some(break_res) = self.get_user_custom(
+                            if let Some(break_res) = self.handle_user_custom(
                                 bytes, params, locat, index, |this, value| {
                                 this.numbers.push(value); Ok(None)
                             })? { return Ok(break_res); }
@@ -1528,7 +1528,7 @@ impl Calculator {
                     } else if bytes.len() > index+2 && matches!(&bytes[index..index+2], b"==") {
                         if matches!(self.state, State::Operator | State::Initial) {
                             if matches!(self.marker, Marker::Char) {
-                                if let Some(break_res) = self.get_user_custom(
+                                if let Some(break_res) = self.handle_user_custom(
                                     bytes, params, locat, index, |this, value| {
                                     this.numbers.push(value); Ok(None)
                                 })? { return Ok(break_res); }
@@ -1568,7 +1568,7 @@ impl Calculator {
                         return Err(CalcError::CustomAt((index+1, err)));
                     } else if matches!(self.state, State::Branch) {
                         if matches!(self.marker, Marker::Char) {
-                            if let Some(break_res) = self.get_user_custom(
+                            if let Some(break_res) = self.handle_user_custom(
                                 bytes, params, locat, index, |this, value| {
                                 this.numbers.push(value); Ok(None)
                             })? { return Ok(break_res); }
