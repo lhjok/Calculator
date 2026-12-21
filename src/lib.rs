@@ -1543,46 +1543,74 @@ impl Calculator {
                         if let Some(break_res) = self.dispatch_operand(
                             bytes, params, locat, index
                         )? { return Ok(break_res); }
-                        let cond_tail = &bytes[index+1..];
-                        let (mut lparen, mut rparen) = (0, 0);
-                        let cond_end = cond_tail.iter().position(|x| {
-                            if *x == b'(' { lparen += 1
-                            } else if *x == b')' { rparen += 1 }
+                        let find_rparen = |
+                            cond_tail: &[u8], lparen: &mut u32, rparen: &mut u32
+                        | cond_tail.iter().position(|x| {
+                            if *x == b'(' { *lparen += 1
+                            } else if *x == b')' { *rparen += 1 }
                             *x == b')' && rparen > lparen
                         });
                         let cond_len: usize;
-                        let exprs = if let Some(end) = cond_end {
-                            cond_len = index+1+end; &cond_tail[..end]
-                        } else { cond_len = bytes.len(); cond_tail };
-                        if let Some(end) = exprs.iter().position(|x| *x == b':') {
-                            let lhs_expr = &exprs[..end];
-                            let rhs_expr = &exprs[end+1..];
-                            if let Some(branch) = &mut cond {
-                                branch.lhs_expr = Some(Arc::from(lhs_expr));
-                                branch.value.push(self.numbers.pop().ok_or(CalcError::StackError)?);
-                                branch.rhs_expr = Some(Arc::from(rhs_expr));
+                        let cond_tail = &bytes[index+1..];
+                        let (mut lparen, mut rparen) = (0, 0);
+                        let cond_end = find_rparen(cond_tail, &mut lparen, &mut rparen);
+                        let (lhs_expr, rhs_expr): (Arc<[u8]>, Arc<[u8]>);
+                        if bytes.len() > index+2 && matches!(&bytes[index..index+2], b"?(") {
+                            let lhs_tail = &bytes[index+2..];
+                            let (mut lparen, mut rparen) = (0, 0);
+                            let lhs_end = find_rparen(lhs_tail, &mut lparen, &mut rparen);
+                            let lhs_len: usize;
+                            if let Some(end) = lhs_end {
+                                lhs_len = index+2+end;
+                                lhs_expr = Arc::from(&lhs_tail[..end]);
                             } else {
                                 return Err(CalcError::SyntaxError(index+1));
                             }
-                            if self.custom_items.is_empty() {
-                                self.locat += cond_len;
+                            if bytes.len() > lhs_len+2 && matches!(&bytes[lhs_len..lhs_len+2], b"):") {
+                                rhs_expr = if let Some(end) = cond_end {
+                                    cond_len = index+1+end;
+                                    Arc::from(&bytes[lhs_len+2..cond_len])
+                                } else {
+                                    cond_len = bytes.len();
+                                    Arc::from(&bytes[lhs_len+2..])
+                                };
                             } else {
-                                let info = "Branch data is empty.";
-                                let cond_err = Err(CalcError::CustomAt((index+1, info)));
-                                let err = "Expected User-Defined Branch";
-                                match self.custom_items.last_mut() {
-                                    Some(CustomItem::Cond(Some(cond))) => cond.locat += cond_len,
-                                    Some(CustomItem::Cond(None)) => { return cond_err }
-                                    _ => return Err(CalcError::CustomAt((index+1, err))),
-                                }
+                                return Err(CalcError::SyntaxError(index+1));
                             }
-                            self.custom_items.push(CustomItem::Cond(cond));
-                            self.state = State::Initial;
-                            self.marker = Marker::Init;
-                            return Ok(Flow::Break);
+                        } else {
+                            let exprs = if let Some(end) = cond_end {
+                                cond_len = index+1+end; &cond_tail[..end]
+                            } else { cond_len = bytes.len(); cond_tail };
+                            if let Some(end) = exprs.iter().position(|x| *x == b':') {
+                                lhs_expr = Arc::from(&exprs[..end]);
+                                rhs_expr = Arc::from(&exprs[end+1..]);
+                            } else {
+                                return Err(CalcError::SyntaxError(index+1));
+                            }
+                        }
+                        if let Some(branch) = &mut cond {
+                            branch.lhs_expr = Some(lhs_expr);
+                            branch.value.push(self.numbers.pop().ok_or(CalcError::StackError)?);
+                            branch.rhs_expr = Some(rhs_expr);
                         } else {
                             return Err(CalcError::SyntaxError(index+1));
                         }
+                        if self.custom_items.is_empty() {
+                            self.locat += cond_len;
+                        } else {
+                            let info = "Branch data is empty.";
+                            let cond_err = Err(CalcError::CustomAt((index+1, info)));
+                            let err = "Expected User-Defined Branch";
+                            match self.custom_items.last_mut() {
+                                Some(CustomItem::Cond(Some(cond))) => cond.locat += cond_len,
+                                Some(CustomItem::Cond(None)) => { return cond_err }
+                                _ => return Err(CalcError::CustomAt((index+1, err))),
+                            }
+                        }
+                        self.custom_items.push(CustomItem::Cond(cond));
+                        self.state = State::Initial;
+                        self.marker = Marker::Init;
+                        return Ok(Flow::Break);
                     } else {
                         return Err(CalcError::SyntaxError(index+1));
                     }
