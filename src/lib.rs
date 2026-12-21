@@ -1138,7 +1138,7 @@ impl Calculator {
                     if matches!(self.marker, Marker::Char) {
                         continue;
                     } else if matches!(self.marker, Marker::Fact | Marker::Const) {
-                        return Err(CalcError::SyntaxError(index+1));
+                        return Err(CalcError::SyntaxError(index));
                     } else if matches!(self.marker, Marker::RParen) {
                         self.eval_power_first()?;
                         self.implicit_mul();
@@ -1150,7 +1150,7 @@ impl Calculator {
                     if matches!(self.state, State::Custom) {
                         if matches!(self.marker, Marker::Number) {
                             let err = "Names cannot start with a number";
-                            return Err(CalcError::CustomAt((index+1, err)));
+                            return Err(CalcError::CustomAt((index, err)));
                         } else {
                             self.marker = Marker::Char;
                             continue;
@@ -1183,7 +1183,7 @@ impl Calculator {
                 ch @ b'+' | ch @ b'-' | ch @ b'*' | ch @ b'/' | ch @ b'%' | ch @ b'^' => {
                     if matches!(self.state, State::Custom) {
                         let err = "Custom name conflicts with operator.";
-                        return Err(CalcError::CustomAt((index+1, err)));
+                        return Err(CalcError::CustomAt((index, err)));
                     } else if (ch == b'-' || ch == b'+') && matches!(self.marker, Marker::Sci) {
                         self.marker = Marker::Number; continue;
                     } else if matches!(self.marker, Marker::Sci) {
@@ -1192,7 +1192,7 @@ impl Calculator {
                         self.marker = Marker::Negate;
                         self.negate = Negate::Record; continue;
                     } else if !matches!(self.marker, Marker::Number | Marker::RParen | Marker::Const | Marker::Fact | Marker::Char | Marker::Var) {
-                        return Err(CalcError::SyntaxError(index+1));
+                        return Err(CalcError::SyntaxError(index));
                     }
                     if matches!(self.state, State::Operator | State::Initial) {
                         if matches!(self.marker, Marker::Char) {
@@ -1234,7 +1234,7 @@ impl Calculator {
                 ch @ b'<' | ch @ b'>' => {
                     if matches!(self.state, State::Custom) {
                         let err = "Custom name conflicts with comparison operator.";
-                        return Err(CalcError::CustomAt((index+1, err)));
+                        return Err(CalcError::CustomAt((index, err)));
                     } else if matches!(self.state, State::Operator | State::Initial) {
                         if let Some(break_res) = self.dispatch_operand(
                             bytes, params, locat, index
@@ -1302,7 +1302,7 @@ impl Calculator {
                             let find = self.has_function(name);
                             if matches!(action, Mutability::Immutable) && find {
                                 let err = "Function name already exists.";
-                                return Err(CalcError::CustomAt((index+1, err)));
+                                return Err(CalcError::CustomAt((index, err)));
                             } else if find {
                                 let old = self.environ.functions.insert(name.to_vec(), FuncEntry::new());
                                 self.environ.fun_revert.insert(name.to_vec(), old.unwrap());
@@ -1314,7 +1314,7 @@ impl Calculator {
                             locat = index + 1;
                             continue;
                         } else {
-                            return Err(CalcError::SyntaxError(index+1));
+                            return Err(CalcError::SyntaxError(index));
                         }
                     } else if matches!(self.marker, Marker::Char) {
                         self.negate = Negate::Init;
@@ -1494,7 +1494,7 @@ impl Calculator {
                             let find = self.has_variable(name);
                             if matches!(action, Mutability::Immutable) && find {
                                 let err = "Variable name already exists.";
-                                return Err(CalcError::CustomAt((index+1, err)));
+                                return Err(CalcError::CustomAt((index, err)));
                             } else if find {
                                 let old = self.environ.variables.insert(name.to_vec(), VarEntry::Unset);
                                 self.environ.var_revert.insert(name.to_vec(), old.unwrap());
@@ -1505,7 +1505,7 @@ impl Calculator {
                             expression = Some(&bytes[index+1..]);
                             break;
                         } else {
-                            return Err(CalcError::SyntaxError(index+1));
+                            return Err(CalcError::SyntaxError(index));
                         }
                     } else if bytes.len() > index+2 && matches!(&bytes[index..index+2], b"==") {
                         if matches!(self.state, State::Operator | State::Initial) {
@@ -1598,7 +1598,7 @@ impl Calculator {
                                 let info = format!("Removed variable ${}", key);
                                 self.reset(); return Ok(Flow::Info(info));
                             } else {
-                                return Err(CalcError::UndefinedVariable((index+1, bytes.len())));
+                                return Err(CalcError::UndefinedVariable((index, bytes.len())));
                             }
                         } else if matches!(del_type, b"fn" | b"fun" | b"func") {
                             if self.environ.functions.remove(del_name).is_some() {
@@ -1607,15 +1607,15 @@ impl Calculator {
                                 let info = format!("Removed function ${}()", key);
                                 self.reset(); return Ok(Flow::Info(info));
                             } else {
-                                return Err(CalcError::UndefinedFunction((index+1, bytes.len())));
+                                return Err(CalcError::UndefinedFunction((index, bytes.len())));
                             }
                         } else {
                             let err = "Undefined deletion type";
-                            return Err(CalcError::CustomAt((index+1, err)));
+                            return Err(CalcError::CustomAt((index, err)));
                         }
                     } else {
                         let err = "Only the $ prefix allows remove operations";
-                        return Err(CalcError::CustomAt((index+1, err)));
+                        return Err(CalcError::CustomAt((index, err)));
                     }
                 },
                 ch @ b'P' | ch @ b'Y' | ch @ b'G' | ch @ b'L' | ch @ b'E' => {
