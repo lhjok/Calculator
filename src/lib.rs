@@ -53,7 +53,7 @@ enum Negate {
 pub enum Flow {
     Finish,
     Value(Float),
-    Verify((&'static str, Vec<u8>)),
+    Verify((&'static str, Bytes)),
     Info(String),
     Break,
 }
@@ -1004,8 +1004,8 @@ impl Calculator {
     }
 
     fn parse(&mut self, bytes: &[u8]) -> Result<Flow, CalcError> {
-        let mut verify: Option<Vec<u8>> = None;
-        let mut info: Option<(&'static str, Vec<u8>)> = None;
+        let mut verify: Option<Bytes> = None;
+        let mut info: Option<(&'static str, Bytes)> = None;
         loop {
             if self.custom_items.is_empty() {
                 let owned: Vec<Vec<u8>>;
@@ -1046,15 +1046,15 @@ impl Calculator {
                     },
                     Err(err) => if let Some(v) = &info {
                         if v.0 == "variable" {
-                            self.environ.variables.remove(&v.1);
-                            if let Some(rollback) = self.environ.var_revert.remove(&v.1) {
-                                self.environ.variables.insert(v.1.clone(), rollback);
+                            self.environ.variables.remove(v.1.as_ref());
+                            if let Some(rollback) = self.environ.var_revert.remove(v.1.as_ref()) {
+                                self.environ.variables.insert(v.1.to_vec(), rollback);
                             } return Err(err);
                         } else if v.0 == "function" {
                             let func: Vec<&[u8]> = v.1.split(|&b| b == b'|').collect();
                             self.environ.functions.remove(func[0]);
-                            if let Some(rollback) = self.environ.fun_revert.remove(&v.1) {
-                                self.environ.functions.insert(v.1.clone(), rollback);
+                            if let Some(rollback) = self.environ.fun_revert.remove(v.1.as_ref()) {
+                                self.environ.functions.insert(v.1.to_vec(), rollback);
                             } return Err(err);
                         }
                     } else {
@@ -1707,7 +1707,7 @@ impl Calculator {
                 };
                 if let Some(value) = self.environ.variables.get_mut(name) {
                     *value = user_val; self.reset();
-                    return Ok(Flow::Verify(("variable", name.to_vec())));
+                    return Ok(Flow::Verify(("variable", Arc::from(name))));
                 } else {
                     let err = "Custom variable name not found.";
                     return Err(CalcError::CustomAt((bytes.len(), err)));
@@ -1726,8 +1726,8 @@ impl Calculator {
                 let (expr, info) = (exprs[0].clone(), exprs[1].clone());
                 if let Some(value) = self.environ.functions.get_mut(name) {
                     value.expression = expr; self.reset();
-                    let name_info: Vec<u8> = [name, info.as_ref()].join(&b'|');
-                    return Ok(Flow::Verify(("function", name_info)));
+                    let name_info = [name, info.as_ref()].join(&b'|');
+                    return Ok(Flow::Verify(("function", Arc::from(name_info))));
                 } else {
                     let err = "Custom function name not found.";
                     return Err(CalcError::CustomAt((bytes.len(), err)));
