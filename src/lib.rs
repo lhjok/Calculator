@@ -83,6 +83,16 @@ enum CustomItem {
 }
 
 #[derive(Clone)]
+enum ScopeTask {
+    Cond(Bytes),
+    Func {
+        bytes: Bytes,
+        params: Arc<ArgBind>,
+    },
+    Var(Bytes),
+}
+
+#[derive(Clone)]
 enum Mutability {
     Immutable,
     Mutable,
@@ -347,8 +357,8 @@ struct Branch {
     locat: usize,
     value: Vec<Float>,
     operator: Option<CmpOp>,
-    lhs_expr: Bytes,
-    rhs_expr: Bytes,
+    lhs_expr: Option<Bytes>,
+    rhs_expr: Option<Bytes>,
 }
 
 #[derive(Clone)]
@@ -360,7 +370,7 @@ struct ArgBind {
 #[derive(Clone)]
 struct CustomFn {
     locat: usize,
-    params: ArgBind,
+    params: Arc<ArgBind>,
     expression: Bytes,
 }
 
@@ -668,9 +678,9 @@ impl Branch {
     fn new() -> Self {
         Self {
             operator: None,
-            lhs_expr: Arc::new([]),
-            rhs_expr: Arc::new([]),
+            lhs_expr: None,
             value: Vec::new(),
+            rhs_expr: None,
             locat: 0,
         }
     }
@@ -698,7 +708,7 @@ impl ArgBind {
 }
 
 impl CustomFn {
-    fn from(params: ArgBind, expr: Bytes) -> Self {
+    fn from(params: Arc<ArgBind>, expr: Bytes) -> Self {
         Self {
             locat: 0, params,
             expression: expr,
@@ -1052,57 +1062,60 @@ impl Calculator {
                     },
                 }
             } else if self.custom_items.len() > 0 {
-                let custom = self.custom_items.last()
-                    .cloned().ok_or(CalcError::StackError)?;
-                match custom {
-                    CustomItem::Func(func) => {
-                        let expression: &[u8] = func.expression.as_ref();
-                        let bytes = &expression[func.locat..];
-                        match self.parse_scope(bytes, Some(&func.params)) {
-                            Ok(val) => if let Flow::Break = val {
-                                continue;
-                            } else if let Flow::Finish = val {
-                                self.custom_items.pop();
-                                continue;
-                            },
-                            Err(err) => return Err(err),
-                        }
-                    },
-                    CustomItem::Cond(branch) => {
-                        if let Some(cond) = branch {
-                            let vals = cond.value;
-                            let value = vals[0].partial_cmp(&vals[1]);
-                            let op = cond.operator.unwrap();
-                            let expr = if op.matches(value) {
-                                cond.lhs_expr } else { cond.rhs_expr };
-                            match self.parse_scope(expr.as_ref(), None) {
-                                Ok(val) => if let Flow::Break = val {
-                                    continue;
-                                } else if let Flow::Finish = val {
-                                    self.custom_items.pop();
-                                    continue;
-                                },
-                                Err(err) => return Err(err),
+                let scope_task: Option<ScopeTask> = {
+                    let custom = self.custom_items.last_mut()
+                        .ok_or(CalcError::StackError)?;
+                    match custom {
+                        CustomItem::Func(func) => {
+                            let expression = func.expression.as_ref();
+                            let bytes = &expression[func.locat..];
+                            Some(ScopeTask::Func {
+                                bytes: Arc::from(bytes),
+                                params: func.params.clone(),
+                            })
+                        },
+                        CustomItem::Cond(branch) => {
+                            if let Some(cond) = branch.as_mut() {
+                                let vals = &cond.value;
+                                let value = vals[0].partial_cmp(&vals[1]);
+                                let op = cond.operator.unwrap();
+                                let expr = if op.matches(value) {
+                                    cond.lhs_expr.take()
+                                } else { cond.rhs_expr.take() };
+                                if let Some(take) = expr {
+                                    Some(ScopeTask::Cond(Arc::from(take)))
+                                } else { None }
+                            } else {
+                                let info = "Branch data is empty.";
+                                return Err(CalcError::Custom(info));
                             }
-                        } else {
-                            let info = "Branch data is empty.";
-                            return Err(CalcError::Custom(info));
-                        }
-                    },
-                    CustomItem::Var(var) => {
-                        let expression: &[u8] = var.expression.as_ref();
-                        let bytes = &expression[var.locat..];
-                        match self.parse_scope(bytes, None) {
-                            Ok(val) => if let Flow::Break = val {
-                                continue;
-                            } else if let Flow::Finish = val {
-                                self.custom_items.pop();
-                                continue;
-                            },
-                            Err(err) => return Err(err),
-                        }
-                    },
+                        },
+                        CustomItem::Var(var) => {
+                            let expression = var.expression.as_ref();
+                            let bytes = &expression[var.locat..];
+                            Some(ScopeTask::Var(Arc::from(bytes)))
+                        },
+                    }
                 };
+                if let Some(task) = &scope_task {
+                    let flow = match task {
+                        ScopeTask::Cond(expr) => self.parse_scope(expr.as_ref(), None),
+                        ScopeTask::Func{bytes, params} => self.parse_scope(bytes.as_ref(), Some(params)),
+                        ScopeTask::Var(bytes) => self.parse_scope(bytes.as_ref(), None),
+                    };
+                    match flow {
+                        Err(err) => return Err(err),
+                        Ok(val) => if let Flow::Break = val {
+                            continue;
+                        } else if let Flow::Finish = val {
+                            self.custom_items.pop();
+                            continue;
+                        },
+                    }
+                } else {
+                    self.custom_items.pop();
+                    continue;
+                }
             }
         }
     }
@@ -1422,7 +1435,7 @@ impl Calculator {
                                         .collect::<Result<Vec<Float>, CalcError>>()?;
                                     user_params.reverse();  // Reverse to match the expected parameter order
                                     let params = ArgBind::from(user_params, func.params);
-                                    let value = CustomFn::from(params, func.expression);
+                                    let value = CustomFn::from(Arc::from(params), func.expression);
                                     if self.custom_items.is_empty() {
                                         self.locat += index;
                                     } else {
@@ -1585,9 +1598,9 @@ impl Calculator {
                             let lhs_expr = &exprs[..end];
                             let rhs_expr = &exprs[end+1..];
                             if let Some(branch) = &mut cond {
-                                branch.lhs_expr = Arc::from(lhs_expr);
+                                branch.lhs_expr = Some(Arc::from(lhs_expr));
                                 branch.value.push(self.numbers.pop().ok_or(CalcError::StackError)?);
-                                branch.rhs_expr = Arc::from(rhs_expr);
+                                branch.rhs_expr = Some(Arc::from(rhs_expr));
                             } else {
                                 return Err(CalcError::SyntaxError(index+1));
                             }
