@@ -85,10 +85,7 @@ enum CustomItem {
 #[derive(Clone)]
 enum ScopeTask {
     Cond(Bytes),
-    Func {
-        bytes: Bytes,
-        params: Arc<ArgBind>,
-    },
+    Func((Bytes, Arc<ArgBind>)),
     Var(Bytes),
 }
 
@@ -1068,11 +1065,9 @@ impl Calculator {
                     match custom {
                         CustomItem::Func(func) => {
                             let expression = func.expression.as_ref();
-                            let bytes = &expression[func.locat..];
-                            Some(ScopeTask::Func {
-                                bytes: Arc::from(bytes),
-                                params: func.params.clone(),
-                            })
+                            let bytes = Arc::from(&expression[func.locat..]);
+                            let params = func.params.clone();
+                            Some(ScopeTask::Func((bytes, params)))
                         },
                         CustomItem::Cond(branch) => {
                             if let Some(cond) = branch.as_mut() {
@@ -1100,7 +1095,7 @@ impl Calculator {
                 if let Some(task) = &scope_task {
                     let flow = match task {
                         ScopeTask::Cond(expr) => self.parse_scope(expr.as_ref(), None),
-                        ScopeTask::Func{bytes, params} => self.parse_scope(bytes.as_ref(), Some(params)),
+                        ScopeTask::Func((bytes, params)) => self.parse_scope(bytes.as_ref(), Some(params)),
                         ScopeTask::Var(bytes) => self.parse_scope(bytes.as_ref(), None),
                     };
                     match flow {
