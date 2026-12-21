@@ -904,11 +904,11 @@ impl Calculator {
     }
 
     fn handle_user_custom<F>(
-        &mut self, bytes: &[u8], params: Option<&ArgBind>,
+        &mut self, expr: &[u8], params: Option<&ArgBind>,
         locat: usize, index: usize, eval_factorial: F
     ) -> Result<Option<Flow>, CalcError> 
     where F: FnOnce(&mut Self, Float) -> Result<Option<Flow>, CalcError> {
-        let name = &bytes[locat..index];
+        let name = &expr[locat..index];
         if let Some(param) = params {
             if param.params.len() == param.args.len() {
                 let pos = param.params.iter().position(|x| x.as_ref() == name);
@@ -918,7 +918,7 @@ impl Calculator {
                 return eval_factorial(self, value.to_owned());
             } else {
                 let num = param.params.len();
-                let index = if bytes.len() > index { index + 1 } else { index };
+                let index = if expr.len() > index { index + 1 } else { index };
                 return Err(CalcError::FuncArityMismatch((index, num)));
             }
         } else if let Some(value) = self.environ.variables.get(name) {
@@ -947,6 +947,21 @@ impl Calculator {
         }
     }
 
+    fn dispatch_operand(
+        &mut self, expr: &[u8], params: Option<&ArgBind>,
+        locat: usize, index: usize
+    )-> Result<Option<Flow>, CalcError> {
+        if matches!(self.marker, Marker::Char) {
+            self.handle_user_custom(expr, params, locat, index,
+                |this, value| { this.numbers.push(value); Ok(None) })
+        } else if matches!(self.marker, Marker::Number) {
+            self.numbers.push(extract(expr, &self.context, locat, index)?);
+            self.state = State::Operand; Ok(None)
+        } else {
+            Err(CalcError::SyntaxError(index))
+        }
+    }
+
     fn finish(
         &mut self, expr: &[u8], params: Option<&ArgBind>,
         locat: usize, end_idx: usize,
@@ -959,17 +974,9 @@ impl Calculator {
             return Err(CalcError::UnmatchedParentheses(self.bracket));
         }
         if matches!(self.state, State::Operator | State::Initial) {
-            if matches!(self.marker, Marker::Char) {
-                if let Some(break_res) = self.handle_user_custom(
-                    expr, params, locat, end_idx, |this, value| {
-                    this.numbers.push(value); Ok(None)
-                })? { return Ok(break_res); }
-            } else if matches!(self.marker, Marker::Number) {
-                self.numbers.push(extract(expr, &self.context, locat, end_idx)?);
-                self.state = State::Operand;
-            } else {
-                return Err(CalcError::SyntaxError(end_idx));
-            }
+            if let Some(break_res) = self.dispatch_operand(
+                expr, params, locat, end_idx
+            )? { return Ok(break_res); }
         }
         while self.operator.last().is_some_and(|&op| op != b'(') {
             if let Some(op) = self.operator.pop() {
@@ -1229,17 +1236,9 @@ impl Calculator {
                         let err = "Custom name conflicts with comparison operator.";
                         return Err(CalcError::CustomAt((index+1, err)));
                     } else if matches!(self.state, State::Operator | State::Initial) {
-                        if matches!(self.marker, Marker::Char) {
-                            if let Some(break_res) = self.handle_user_custom(
-                                bytes, params, locat, index, |this, value| {
-                                this.numbers.push(value); Ok(None)
-                            })? { return Ok(break_res); }
-                        } else if matches!(self.marker, Marker::Number) {
-                            let value = extract(bytes, &self.context, locat, index)?;
-                            self.numbers.push(value);
-                        } else {
-                            return Err(CalcError::SyntaxError(index+1));
-                        }
+                        if let Some(break_res) = self.dispatch_operand(
+                            bytes, params, locat, index
+                        )? { return Ok(break_res); }
                     }
                     let bytes_len = bytes.len() > index+2;
                     if bytes_len && !matches!(&bytes[index..index+2], b"<=" | b">=") {
@@ -1254,7 +1253,6 @@ impl Calculator {
                         locat = index + 1;
                         continue;
                     }
-                    self.state = State::Operand;
                     self.marker = Marker::Cond;
                     locat = index;
                     continue;
@@ -1265,19 +1263,10 @@ impl Calculator {
                         return Err(CalcError::CustomAt((index+1, err)));
                     } else if bytes.len() > index+2 && matches!(&bytes[index..index+2], b"!=") {
                         if matches!(self.state, State::Operator | State::Initial) {
-                            if matches!(self.marker, Marker::Char) {
-                                if let Some(break_res) = self.handle_user_custom(
-                                    bytes, params, locat, index, |this, value| {
-                                    this.numbers.push(value); Ok(None)
-                                })? { return Ok(break_res); }
-                            } else if matches!(self.marker, Marker::Number) {
-                                let value = extract(bytes, &self.context, locat, index)?;
-                                self.numbers.push(value);
-                            } else {
-                                return Err(CalcError::SyntaxError(index+1));
-                            }
+                            if let Some(break_res) = self.dispatch_operand(
+                                bytes, params, locat, index
+                            )? { return Ok(break_res); }
                         }
-                        self.state = State::Operand;
                         self.marker = Marker::Cond;
                         locat = index; continue;
                     } else if matches!(self.state, State::Operand) {
@@ -1390,16 +1379,9 @@ impl Calculator {
                             continue;
                         }
                     } else if matches!(self.state, State::Operator | State::Initial) {
-                        if matches!(self.marker, Marker::Char) {
-                            if let Some(break_res) = self.handle_user_custom(
-                                bytes, params, locat, index, |this, value| {
-                                this.numbers.push(value); Ok(None)
-                            })? { return Ok(break_res); }
-                        } else if matches!(self.marker, Marker::Number | Marker::Sci) {
-                            let ctx = &self.context;
-                            self.numbers.push(extract(bytes, ctx, locat, index)?);
-                            self.state = State::Operand;
-                        }
+                        if let Some(break_res) = self.dispatch_operand(
+                            bytes, params, locat, index
+                        )? { return Ok(break_res); }
                     }
                     if matches!(self.state, State::Operand) {
                         if self.bracket > 0 {
@@ -1527,19 +1509,10 @@ impl Calculator {
                         }
                     } else if bytes.len() > index+2 && matches!(&bytes[index..index+2], b"==") {
                         if matches!(self.state, State::Operator | State::Initial) {
-                            if matches!(self.marker, Marker::Char) {
-                                if let Some(break_res) = self.handle_user_custom(
-                                    bytes, params, locat, index, |this, value| {
-                                    this.numbers.push(value); Ok(None)
-                                })? { return Ok(break_res); }
-                            } else if matches!(self.marker, Marker::Number) {
-                                let value = extract(bytes, &self.context, locat, index)?;
-                                self.numbers.push(value);
-                            } else {
-                                return Err(CalcError::SyntaxError(index+1));
-                            }
+                            if let Some(break_res) = self.dispatch_operand(
+                                bytes, params, locat, index
+                            )? { return Ok(break_res); }
                         }
-                        self.state = State::Operand;
                         self.marker = Marker::Cond;
                         locat = index; continue;
                     } else if matches!(self.marker, Marker::Cond) {
@@ -1567,17 +1540,9 @@ impl Calculator {
                         let err = "Custom name conflicts with conditional operator.";
                         return Err(CalcError::CustomAt((index+1, err)));
                     } else if matches!(self.state, State::Branch) {
-                        if matches!(self.marker, Marker::Char) {
-                            if let Some(break_res) = self.handle_user_custom(
-                                bytes, params, locat, index, |this, value| {
-                                this.numbers.push(value); Ok(None)
-                            })? { return Ok(break_res); }
-                        } else if matches!(self.marker, Marker::Number) {
-                            let value = extract(bytes, &self.context, locat, index)?;
-                            self.numbers.push(value);
-                        } else {
-                            return Err(CalcError::SyntaxError(index+1));
-                        }
+                        if let Some(break_res) = self.dispatch_operand(
+                            bytes, params, locat, index
+                        )? { return Ok(break_res); }
                         let cond_tail = &bytes[index+1..];
                         let (mut lparen, mut rparen) = (0, 0);
                         let cond_end = cond_tail.iter().position(|x| {
