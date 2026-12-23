@@ -436,6 +436,42 @@ fn extract(expr: &[u8], ctx: &Context, n: usize, i: usize) -> Result<Float, Calc
     }
 }
 
+fn find_rparen(expr: &[u8], lparen: &mut u32, rparen: &mut u32) -> Option<usize> {
+    expr.iter().position(|x| {
+        if *x == b'(' { *lparen += 1 } if *x == b')' { *rparen += 1 }
+        *x == b')' && rparen > lparen
+    })
+}
+
+fn split_cmp(expr: &[u8], ctx: &Context) -> Result<(Option<CmpOp>, Vec<Float>), CalcError> {
+    let op_start = expr.iter().position(|b|
+        matches!(b, b'<' | b'>' | b'=' | b'!')).ok_or(CalcError::UnknownError)?;
+    let op_len = expr[op_start..].iter().take_while(
+        |b| matches!(b, b'<' | b'>' | b'=' | b'!')).count();
+    let op_pos = op_start + op_len;
+    let lhs_expr = expr[..op_start].trim_ascii();
+    let operator = &expr[op_start..op_pos];
+    let rhs_expr = expr[op_pos..].trim_ascii();
+    let mut value: Vec<Float> = Vec::new();
+    let lhs_float = match Float::parse(lhs_expr) {
+        Ok(valid) => Float::with_val(ctx.prec, valid).accuracy(ctx),
+        Err(_) => return Err(CalcError::InvalidNumber((0, op_start))),
+    };
+    value.push(lhs_float?);
+    let rhs_float = match Float::parse(rhs_expr) {
+        Ok(valid) => Float::with_val(ctx.prec, valid).accuracy(ctx),
+        Err(_) => return Err(CalcError::InvalidNumber((op_pos, expr.len()))),
+    };
+    value.push(rhs_float?);
+    let cmp_op = match operator {
+        b"<" => Some(CmpOp::Lt), b">" => Some(CmpOp::Gt),
+        b"<=" => Some(CmpOp::Le), b">=" => Some(CmpOp::Ge),
+        b"==" => Some(CmpOp::Eq), b"!=" => Some(CmpOp::Ne),
+        _ => return Err(CalcError::UnknownOperator),
+    };
+    Ok((cmp_op, value))
+}
+
 /// Extension trait for `u8` to handle operator logic.
 trait ByteExt {
     /// Returns the precedence of the operator. Higher values mean higher priority.
@@ -962,6 +998,54 @@ impl Calculator {
         }
     }
 
+    fn builtin_fn(
+        &mut self, bytes: &[u8], name: &[u8], index: usize,
+    ) -> Result<Option<Flow>, CalcError> {
+        if matches!(name, b"if") {
+            let cond_tail = &bytes[index+1..];
+            let (mut lparen, mut rparen) = (0, 0);
+            let cond_end = find_rparen(cond_tail, &mut lparen, &mut rparen);
+            if let Some(end) = cond_end {
+                let param = &cond_tail[..end];
+                let params: Vec<&[u8]> = param.split(|&b| b == b',').collect();
+                if params.len() == 3 {
+                    let mut branch = Branch::new();
+                    let (cmp_op, value) = split_cmp(params[0], &self.context)?;
+                    branch.operator = cmp_op;
+                    branch.lhs_expr = Some(Arc::from(params[1]));
+                    println!("lhs_expr2: {}", String::from_utf8(params[1].to_vec()).unwrap());
+                    branch.rhs_expr = Some(Arc::from(params[2]));
+                    println!("rhs_expr2: {}", String::from_utf8(params[2].to_vec()).unwrap());
+                    branch.value = value;
+                    if self.custom_items.is_empty() {
+                        self.locat += end;
+                    } else {
+                        let info = "Branch data is empty.";
+                        let cond_err = Err(CalcError::CustomAt((index+1, info)));
+                        let err = "Expected User-Defined Branch";
+                        match self.custom_items.last_mut() {
+                            Some(CustomItem::Cond(Some(cond))) => cond.locat += end,
+                            Some(CustomItem::Cond(None)) => { return cond_err }
+                            _ => return Err(CalcError::CustomAt((index+1, err))),
+                        }
+                    }
+                    self.bracket += 1;
+                    self.operator.push(b'(');
+                    let cond = CustomItem::Cond(Some(branch));
+                    self.custom_items.push(cond);
+                    self.state = State::Initial;
+                    self.marker = Marker::Init;
+                    return Ok(Some(Flow::Break));
+                } else {
+                    return Err(CalcError::FuncArityMismatch((end+1, 3)));
+                }
+            } else {
+                return Err(CalcError::SyntaxError(index+1));
+            }
+        }
+        return Ok(None);
+    }
+
     fn finish(
         &mut self, expr: &[u8], params: Option<&ArgBind>,
         locat: usize, end_idx: usize,
@@ -1082,8 +1166,12 @@ impl Calculator {
                                 let value = vals[0].partial_cmp(&vals[1]);
                                 let op = cond.operator.unwrap();
                                 let expr = if op.matches(value) {
+                                    println!("lhs_expr: {}", String::from_utf8(cond.lhs_expr.clone().unwrap().to_vec()).unwrap());
                                     cond.lhs_expr.take()
-                                } else { cond.rhs_expr.take() };
+                                } else {
+                                    println!("rhs_expr: {}", String::from_utf8(cond.lhs_expr.clone().unwrap().to_vec()).unwrap());
+                                    cond.rhs_expr.take()
+                                };
                                 if let Some(take) = expr {
                                     Some(ScopeTask::Cond(Arc::from(take)))
                                 } else { None }
@@ -1321,7 +1409,10 @@ impl Calculator {
                         let name = &bytes[locat..index];
                         let target_idx = self.bracket + 1;
                         self.is_resize_func(target_idx);
-                        if let Some(&func_ptr) = MATH1.get(name) {
+                        let if_func = self.builtin_fn(bytes, name, index)?;
+                        if let Some(break_func) = if_func {
+                            return Ok(break_func);
+                        } else if let Some(&func_ptr) = MATH1.get(name) {
                             self.function[target_idx] = (Some(func_ptr), None);
                             self.parameter[target_idx] = Some(1);
                         } else if let Some(&func_ptr) = MATH2.get(name) {
@@ -1543,13 +1634,6 @@ impl Calculator {
                         if let Some(break_res) = self.dispatch_operand(
                             bytes, params, locat, index
                         )? { return Ok(break_res); }
-                        let find_rparen = |
-                            cond_tail: &[u8], lparen: &mut u32, rparen: &mut u32
-                        | cond_tail.iter().position(|x| {
-                            if *x == b'(' { *lparen += 1
-                            } else if *x == b')' { *rparen += 1 }
-                            *x == b')' && rparen > lparen
-                        });
                         let cond_len: usize;
                         let cond_tail = &bytes[index+1..];
                         let (mut lparen, mut rparen) = (0, 0);
