@@ -998,7 +998,7 @@ impl Calculator {
         }
     }
 
-    fn builtin_fn(
+    fn builtin_func(
         &mut self, bytes: &[u8], name: &[u8], index: usize,
     ) -> Result<Option<Flow>, CalcError> {
         if matches!(name, b"if") {
@@ -1013,18 +1013,16 @@ impl Calculator {
                     let (cmp_op, value) = split_cmp(params[0], &self.context)?;
                     branch.operator = cmp_op;
                     branch.lhs_expr = Some(Arc::from(params[1]));
-                    println!("lhs_expr2: {}", String::from_utf8(params[1].to_vec()).unwrap());
                     branch.rhs_expr = Some(Arc::from(params[2]));
-                    println!("rhs_expr2: {}", String::from_utf8(params[2].to_vec()).unwrap());
                     branch.value = value;
                     if self.custom_items.is_empty() {
-                        self.locat += end;
+                        self.locat += index+1+end;
                     } else {
                         let info = "Branch data is empty.";
                         let cond_err = Err(CalcError::CustomAt((index+1, info)));
                         let err = "Expected User-Defined Branch";
                         match self.custom_items.last_mut() {
-                            Some(CustomItem::Cond(Some(cond))) => cond.locat += end,
+                            Some(CustomItem::Cond(Some(cond))) => cond.locat += index+1+end,
                             Some(CustomItem::Cond(None)) => { return cond_err }
                             _ => return Err(CalcError::CustomAt((index+1, err))),
                         }
@@ -1409,7 +1407,7 @@ impl Calculator {
                         let name = &bytes[locat..index];
                         let target_idx = self.bracket + 1;
                         self.is_resize_func(target_idx);
-                        let if_func = self.builtin_fn(bytes, name, index)?;
+                        let if_func = self.builtin_func(bytes, name, index)?;
                         if let Some(break_func) = if_func {
                             return Ok(break_func);
                         } else if let Some(&func_ptr) = MATH1.get(name) {
