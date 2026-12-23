@@ -445,13 +445,13 @@ fn find_rparen(expr: &[u8], lparen: &mut u32, rparen: &mut u32) -> Option<usize>
 
 fn split_cmp(expr: &[u8], ctx: &Context) -> Result<(Option<CmpOp>, Vec<Float>), CalcError> {
     let op_start = expr.iter().position(|b|
-        matches!(b, b'<' | b'>' | b'=' | b'!')).ok_or(CalcError::UnknownError)?;
+        matches!(b, b'<' | b'>' | b'=' | b'!')).ok_or(CalcError::SyntaxError(0))?;
     let op_len = expr[op_start..].iter().take_while(
         |b| matches!(b, b'<' | b'>' | b'=' | b'!')).count();
-    let op_pos = op_start + op_len;
+    let op_end = op_start + op_len;
     let lhs_expr = expr[..op_start].trim_ascii();
-    let operator = &expr[op_start..op_pos];
-    let rhs_expr = expr[op_pos..].trim_ascii();
+    let operator = &expr[op_start..op_end];
+    let rhs_expr = expr[op_end..].trim_ascii();
     let mut value: Vec<Float> = Vec::new();
     let lhs_float = match Float::parse(lhs_expr) {
         Ok(valid) => Float::with_val(ctx.prec, valid).accuracy(ctx),
@@ -460,7 +460,7 @@ fn split_cmp(expr: &[u8], ctx: &Context) -> Result<(Option<CmpOp>, Vec<Float>), 
     value.push(lhs_float?);
     let rhs_float = match Float::parse(rhs_expr) {
         Ok(valid) => Float::with_val(ctx.prec, valid).accuracy(ctx),
-        Err(_) => return Err(CalcError::InvalidNumber((op_pos, expr.len()))),
+        Err(_) => return Err(CalcError::InvalidNumber((op_end, expr.len()))),
     };
     value.push(rhs_float?);
     let cmp_op = match operator {
