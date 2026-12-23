@@ -352,10 +352,11 @@ static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
 #[derive(Clone)]
 struct Branch {
     locat: usize,
-    value: Vec<Float>,
     operator: Option<CmpOp>,
+    rst_expr: Option<Bytes>,
     lhs_expr: Option<Bytes>,
     rhs_expr: Option<Bytes>,
+    value: Vec<Float>,
 }
 
 #[derive(Clone)]
@@ -713,6 +714,7 @@ impl Branch {
             operator: None,
             lhs_expr: None,
             value: Vec::new(),
+            rst_expr: None,
             rhs_expr: None,
             locat: 0,
         }
@@ -1042,7 +1044,9 @@ impl Calculator {
                         let cond_err = Err(CalcError::CustomAt((end+1, info)));
                         let err = "Expected User-Defined Branch";
                         match self.custom_items.last_mut() {
-                            Some(CustomItem::Cond(Some(cond))) => cond.locat += index+1+end,
+                            Some(CustomItem::Cond(Some(cond))) => {
+                                cond.rst_expr = Some(Arc::from(bytes));
+                                cond.locat += index+1+end; },
                             Some(CustomItem::Cond(None)) => { return cond_err }
                             _ => return Err(CalcError::CustomAt((end+1, err))),
                         }
@@ -1188,6 +1192,9 @@ impl Calculator {
                                 } else { cond.rhs_expr.take() };
                                 if let Some(take) = expr {
                                     Some(ScopeTask::Cond(Arc::from(take)))
+                                } else if let Some(expr) = &cond.rst_expr {
+                                    let bytes = &expr[cond.locat..];
+                                    Some(ScopeTask::Cond(Arc::from(bytes)))
                                 } else { None }
                             } else {
                                 let info = "Branch data is empty.";
@@ -1700,7 +1707,9 @@ impl Calculator {
                             let cond_err = Err(CalcError::CustomAt((index+1, info)));
                             let err = "Expected User-Defined Branch";
                             match self.custom_items.last_mut() {
-                                Some(CustomItem::Cond(Some(cond))) => cond.locat += cond_len,
+                                Some(CustomItem::Cond(Some(cond))) => {
+                                    cond.rst_expr = Some(Arc::from(bytes));
+                                    cond.locat += cond_len; },
                                 Some(CustomItem::Cond(None)) => { return cond_err }
                                 _ => return Err(CalcError::CustomAt((index+1, err))),
                             }
