@@ -1039,12 +1039,12 @@ impl Calculator {
                         self.locat += index+1+end;
                     } else {
                         let info = "Branch data is empty.";
-                        let cond_err = Err(CalcError::CustomAt((index+1, info)));
+                        let cond_err = Err(CalcError::CustomAt((end+1, info)));
                         let err = "Expected User-Defined Branch";
                         match self.custom_items.last_mut() {
                             Some(CustomItem::Cond(Some(cond))) => cond.locat += index+1+end,
                             Some(CustomItem::Cond(None)) => { return cond_err }
-                            _ => return Err(CalcError::CustomAt((index+1, err))),
+                            _ => return Err(CalcError::CustomAt((end+1, err))),
                         }
                     }
                     self.bracket += 1;
