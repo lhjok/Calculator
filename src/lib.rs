@@ -1006,8 +1006,28 @@ impl Calculator {
             let (mut lparen, mut rparen) = (0, 0);
             let cond_end = find_rparen(cond_tail, &mut lparen, &mut rparen);
             if let Some(end) = cond_end {
+                let mut params = Vec::new();
+                let (mut depth, mut start) = (0, 0);
                 let param = &cond_tail[..end];
-                let params: Vec<&[u8]> = param.split(|&b| b == b',').collect();
+                for (i, &byte) in param.iter().enumerate() {
+                    match byte {
+                        b'(' => depth += 1,
+                        b')' => if depth == 0 {
+                            let err = "Expected opening parenthesis '('";
+                            return Err(CalcError::Custom(err));
+                        } else { depth -= 1; },
+                        b',' if depth == 0 => {
+                            params.push(param[start..i].trim_ascii());
+                            start = i + 1; },
+                        _ => continue,
+                    }
+                }
+                if depth != 0 {
+                    let err = "Expected opening parenthesis '('";
+                    return Err(CalcError::Custom(err));
+                } else {
+                    params.push(param[start..].trim_ascii());
+                }
                 if params.len() == 3 {
                     let mut branch = Branch::new();
                     let (cmp_op, value) = split_cmp(params[0], &self.context)?;
@@ -1164,12 +1184,8 @@ impl Calculator {
                                 let value = vals[0].partial_cmp(&vals[1]);
                                 let op = cond.operator.unwrap();
                                 let expr = if op.matches(value) {
-                                    println!("lhs_expr: {}", String::from_utf8(cond.lhs_expr.clone().unwrap().to_vec()).unwrap());
                                     cond.lhs_expr.take()
-                                } else {
-                                    println!("rhs_expr: {}", String::from_utf8(cond.lhs_expr.clone().unwrap().to_vec()).unwrap());
-                                    cond.rhs_expr.take()
-                                };
+                                } else { cond.rhs_expr.take() };
                                 if let Some(take) = expr {
                                     Some(ScopeTask::Cond(Arc::from(take)))
                                 } else { None }
