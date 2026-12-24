@@ -437,9 +437,11 @@ fn extract(expr: &[u8], ctx: &Context, n: usize, i: usize) -> Result<Float, Calc
     }
 }
 
-fn find_rparen(expr: &[u8], lparen: &mut u32, rparen: &mut u32) -> Option<usize> {
+fn find_rparen(expr: &[u8]) -> Option<usize> {
+    let (mut lparen, mut rparen) = (0u32, 0u32);
     expr.iter().position(|x| {
-        if *x == b'(' { *lparen += 1 } if *x == b')' { *rparen += 1 }
+        if *x == b'(' { lparen += 1 }
+        if *x == b')' { rparen += 1 }
         *x == b')' && rparen > lparen
     })
 }
@@ -1005,8 +1007,7 @@ impl Calculator {
     ) -> Result<Option<Flow>, CalcError> {
         if matches!(name, b"if") {
             let cond_tail = &bytes[index+1..];
-            let (mut lparen, mut rparen) = (0, 0);
-            let cond_end = find_rparen(cond_tail, &mut lparen, &mut rparen);
+            let cond_end = find_rparen(cond_tail);
             if let Some(end) = cond_end {
                 let mut params = Vec::new();
                 let (mut depth, mut start) = (0, 0);
@@ -1657,13 +1658,11 @@ impl Calculator {
                         )? { return Ok(break_res); }
                         let cond_len: usize;
                         let cond_tail = &bytes[index+1..];
-                        let (mut lparen, mut rparen) = (0, 0);
-                        let cond_end = find_rparen(cond_tail, &mut lparen, &mut rparen);
+                        let cond_end = find_rparen(cond_tail);
                         let (lhs_expr, rhs_expr): (Arc<[u8]>, Arc<[u8]>);
                         if bytes.len() > index+2 && matches!(&bytes[index..index+2], b"?(") {
                             let lhs_tail = &bytes[index+2..];
-                            let (mut lparen, mut rparen) = (0, 0);
-                            let lhs_end = find_rparen(lhs_tail, &mut lparen, &mut rparen);
+                            let lhs_end = find_rparen(lhs_tail);
                             let lhs_len: usize;
                             if let Some(end) = lhs_end {
                                 lhs_len = index+2+end;
