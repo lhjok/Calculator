@@ -1079,6 +1079,9 @@ impl Calculator {
         let info = "Branch data is empty.";
         match self.custom_items.last_mut() {
             Some(CustomItem::Cond(Some(cond))) => {
+                cond.rst_expr.as_ref()
+                .is_some_and(|rst| rst.len() != expr.len())
+                .then(|| cond.locat = 0);
                 cond.rst_expr = Some(Arc::from(expr));
                 cond.locat += locat; Ok(()) },
             Some(_) => { Err(CalcError::CustomAt((end+1, info))) },
@@ -1304,8 +1307,8 @@ impl Calculator {
                                 if let Some(take) = expr {
                                     Some(ScopeTask::Cond(Arc::from(take)))
                                 } else if let Some(expr) = &cond.rst_expr {
-                                    let bytes = &expr[cond.locat..];
-                                    Some(ScopeTask::Cond(Arc::from(bytes)))
+                                    let bytes = Arc::from(&expr[cond.locat..]);
+                                    Some(ScopeTask::Cond(bytes))
                                 } else { None }
                             } else {
                                 let info = "Branch data is empty.";
@@ -1314,13 +1317,13 @@ impl Calculator {
                         },
                         CustomItem::Bifn(bifn) => {
                             let expression = bifn.exe_expr.as_ref();
-                            let bytes = &expression[bifn.locat..];
-                            Some(ScopeTask::Bifn(Arc::from(bytes)))
+                            let bytes = Arc::from(&expression[bifn.locat..]);
+                            Some(ScopeTask::Bifn(bytes))
                         },
                         CustomItem::Var(var) => {
                             let expression = var.expression.as_ref();
-                            let bytes = &expression[var.locat..];
-                            Some(ScopeTask::Var(Arc::from(bytes)))
+                            let bytes = Arc::from(&expression[var.locat..]);
+                            Some(ScopeTask::Var(bytes))
                         },
                     }
                 };
