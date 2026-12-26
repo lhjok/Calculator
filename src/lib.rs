@@ -1079,9 +1079,9 @@ impl Calculator {
         let info = "Branch data is empty.";
         match self.custom_items.last_mut() {
             Some(CustomItem::Cond(Some(cond))) => {
-                cond.rst_expr.as_ref()
-                .is_some_and(|rst| rst.len() != expr.len())
-                .then(|| cond.locat = 0);
+                if let Some(rst) = &cond.rst_expr {
+                    if rst.len() != expr.len() {
+                        cond.locat = 0; } }
                 cond.rst_expr = Some(Arc::from(expr));
                 cond.locat += locat; Ok(()) },
             Some(_) => { Err(CalcError::CustomAt((end+1, info))) },
