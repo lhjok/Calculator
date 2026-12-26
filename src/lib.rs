@@ -1424,7 +1424,7 @@ impl Calculator {
                     } else if !matches!(self.marker, Marker::Number | Marker::RParen | Marker::Const | Marker::Fact | Marker::Char | Marker::Var) {
                         return Err(CalcError::SyntaxError(index));
                     }
-                    if matches!(self.state, State::Operator | State::Initial) {
+                    if matches!(self.state, State::Operator | State::Initial | State::Branch) {
                         if matches!(self.marker, Marker::Char) {
                             if let Some(break_res) = self.handle_user_custom(
                                 bytes, params, locat, index, |this, value| {
@@ -1503,7 +1503,7 @@ impl Calculator {
                         let func = MATH1.get(b"fac").unwrap();
                         let value = self.numbers.pop().ok_or(CalcError::StackError)?;
                         self.numbers.push(func(value, &mut scratch, &self.context, index)?);
-                    } else if matches!(self.state, State::Operator | State::Initial) {
+                    } else if matches!(self.state, State::Operator | State::Initial | State::Branch) {
                         let func = MATH1.get(b"fac").unwrap();
                         if matches!(self.marker, Marker::Char) {
                             if let Some(break_res) = self.handle_user_custom(
@@ -1517,7 +1517,7 @@ impl Calculator {
                         } else {
                             return Err(CalcError::SyntaxError(index+1));
                         }
-                    } else if matches!(self.state, State::Branch) {
+                    } else if matches!(self.marker, Marker::Cond) {
                         return Err(CalcError::SyntaxError(index+1));
                     }
                     self.state = State::Operand;
@@ -1617,7 +1617,7 @@ impl Calculator {
                             }
                             continue;
                         }
-                    } else if matches!(self.state, State::Operator | State::Initial) {
+                    } else if matches!(self.state, State::Operator | State::Initial | State::Branch) {
                         if let Some(break_res) = self.dispatch_operand(
                             bytes, params, locat, index
                         )? { return Ok(break_res); }
@@ -1779,6 +1779,8 @@ impl Calculator {
                         if let Some(break_res) = self.dispatch_operand(
                             bytes, params, locat, index
                         )? { return Ok(break_res); }
+                    }
+                    if matches!(self.state, State::Operand) {
                         let cond_len: usize;
                         let cond_tail = &bytes[index+1..];
                         let cond_end = find_rparen(cond_tail);
