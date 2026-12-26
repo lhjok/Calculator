@@ -479,7 +479,8 @@ fn find_rparen(expr: &[u8]) -> Option<usize> {
 
 fn split_cmp(expr: &[u8], ctx: &Context) -> Result<Condition, CalcError> {
     let op_start = expr.iter().position(|b|
-        matches!(b, b'<' | b'>' | b'=' | b'!')).ok_or(CalcError::SyntaxError(0))?;
+        matches!(b, b'<' | b'>' | b'=' | b'!'))
+        .ok_or(CalcError::SyntaxError(0))?;
     let op_len = expr[op_start..].iter().take_while(
         |b| matches!(b, b'<' | b'>' | b'=' | b'!')).count();
     let op_end = op_start + op_len;
