@@ -1086,8 +1086,11 @@ impl Calculator {
     }
 
     fn builtin_func(
-        &mut self, bytes: &[u8], name: &[u8], index: usize,
+        &mut self, bytes: &[u8], name: Option<&[u8]>, index: usize,
     ) -> Result<Option<Flow>, CalcError> {
+        let name = if let Marker::Bifn(bifn) = &self.marker {
+            bifn.name.as_ref() } else if let Some(name) = name {
+            name } else { b"" };
         if matches!(name, b"if") {
             let cond_tail = &bytes[index+1..];
             let end = find_rparen(cond_tail)
@@ -1199,29 +1202,28 @@ impl Calculator {
                 self.numbers.push(value);
             }
         }
-        if self.custom_items.is_empty() {
-            let result = self.numbers.pop()
-                .ok_or(CalcError::StackError)?;
-            self.reset(); Ok(Flow::Value(result))
-        } else {
-            match self.custom_items.last().unwrap() {
-                CustomItem::Func(_) => {
-                    self.marker = Marker::Func;
-                    Ok(Flow::Finish)
-                },
-                CustomItem::Cond(_) => {
-                    self.marker = Marker::Cond;
-                    Ok(Flow::Finish)
-                },
-                CustomItem::Bifn(bifn) => {
-                    self.state = State::Initial;
-                    self.marker = Marker::Bifn(bifn.clone());
-                    Ok(Flow::Finish)
-                },
-                CustomItem::Var(_) => {
-                    self.marker = Marker::Var;
-                    Ok(Flow::Finish)
-                },
+        match self.custom_items.last() {
+            None => {
+                let res = self.numbers.pop()
+                    .ok_or(CalcError::StackError)?;
+                self.reset(); Ok(Flow::Value(res))
+            },
+            Some(CustomItem::Bifn(bifn)) => {
+                self.state = State::Initial;
+                self.marker = Marker::Bifn(bifn.clone());
+                Ok(Flow::Finish)
+            },
+            Some(CustomItem::Func(_)) => {
+                self.marker = Marker::Func;
+                Ok(Flow::Finish)
+            },
+            Some(CustomItem::Cond(_)) => {
+                self.marker = Marker::Cond;
+                Ok(Flow::Finish)
+            },
+            Some(CustomItem::Var(_)) => {
+                self.marker = Marker::Var;
+                Ok(Flow::Finish)
             }
         }
     }
@@ -1544,15 +1546,14 @@ impl Calculator {
                         } else {
                             return Err(CalcError::SyntaxError(index));
                         }
-                    } else if let Marker::Bifn(bifn) = self.marker.clone() {
-                        let name = bifn.name.as_ref();
-                        let if_func = self.builtin_func(bytes, name, index)?;
+                    } else if matches!(self.marker, Marker::Bifn(_)) {
+                        let if_func = self.builtin_func(bytes, None, index)?;
                         if let Some(break_func) = if_func {
                             return Ok(break_func);
                         }
                     } else if matches!(self.marker, Marker::Char) {
                         let name = &bytes[locat..index];
-                        let if_func = self.builtin_func(bytes, name, index)?;
+                        let if_func = self.builtin_func(bytes, Some(name), index)?;
                         self.negate = Negate::Init;
                         let target_idx = self.bracket + 1;
                         self.is_resize_func(target_idx);
