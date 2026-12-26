@@ -1416,12 +1416,14 @@ impl Calculator {
                         let err = "Custom name conflicts with operator.";
                         return Err(CalcError::CustomAt((index, err)));
                     } else if (ch == b'-' || ch == b'+') && matches!(self.marker, Marker::Sci) {
-                        self.marker = Marker::Number; continue;
+                        self.marker = Marker::Number;
+                        continue;
                     } else if matches!(self.marker, Marker::Sci) {
                         return Err(CalcError::InvalidNumber((locat, index)));
                     } else if ch == b'-' && matches!(self.marker, Marker::Init | Marker::LParen | Marker::Oper | Marker::Comma) {
                         self.marker = Marker::Negate;
-                        self.negate = Negate::Record; continue;
+                        self.negate = Negate::Record;
+                        continue;
                     } else if !matches!(self.marker, Marker::Number | Marker::RParen | Marker::Const | Marker::Fact | Marker::Char | Marker::Var) {
                         return Err(CalcError::SyntaxError(index));
                     }
@@ -1499,7 +1501,8 @@ impl Calculator {
                             )? { return Ok(break_res); }
                         }
                         self.marker = Marker::Cond;
-                        locat = index; continue;
+                        locat = index;
+                        continue;
                     } else if matches!(self.state, State::Operand) {
                         let func = MATH1.get(b"fac").unwrap();
                         let value = self.numbers.pop().ok_or(CalcError::StackError)?;
@@ -1750,7 +1753,8 @@ impl Calculator {
                             )? { return Ok(break_res); }
                         }
                         self.marker = Marker::Cond;
-                        locat = index; continue;
+                        locat = index;
+                        continue;
                     } else if matches!(self.marker, Marker::Cond) {
                         let operator = &bytes[locat..index+1];
                         let cmp_op = match operator {
