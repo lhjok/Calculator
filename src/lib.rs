@@ -1150,9 +1150,9 @@ impl Calculator {
                         rhs_value.lhs_expr = Some(Arc::from(params[1]));
                         rhs_value.rhs_expr = Some(Arc::from(params[2]));
                         rhs_value.name = Arc::from(name);
-                        let info = "BuiltinFn data is empty.";
+                        let info = "Branch data is empty.";
                         match self.custom_items.last_mut() {
-                            Some(CustomItem::Bifn(var)) => var.locat += index,
+                            Some(CustomItem::Cond(Some(cond))) => cond.locat += index,
                             Some(_) => { return Err(CalcError::CustomAt((index+1, info))) },
                             None => self.locat += index,
                         }
