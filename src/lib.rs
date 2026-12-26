@@ -1128,43 +1128,42 @@ impl Calculator {
                 } else {
                     params.push(param[start..].trim_ascii());
                 }
-                if params.len() == 3 {
-                    let mut branch = Branch::new();
-                    match split_cmp(params[0], &self.context)? {
-                        Condition::Value(val) => {
-                            branch.operator = val.operator;
-                            branch.lhs_expr = Some(Arc::from(params[1]));
-                            branch.rhs_expr = Some(Arc::from(params[2]));
-                            branch.value = val.value;
-                        },
-                        Condition::Expr(expr) => {
-                            let mut rhs_value = BuiltinFn::new();
-                            rhs_value.operator = expr.operator;
-                            rhs_value.exe_expr = expr.rhs_cond.unwrap();
-                            rhs_value.lhs_expr = Some(Arc::from(params[1]));
-                            rhs_value.rhs_expr = Some(Arc::from(params[2]));
-                            rhs_value.name = Arc::from(name);
-                            let info = "BuiltinFn data is empty.";
-                            match self.custom_items.last_mut() {
-                                Some(CustomItem::Bifn(var)) => var.locat += index,
-                                Some(_) => { return Err(CalcError::CustomAt((index+1, info))) },
-                                None => self.locat += index,
-                            }
-                            self.custom_items.push(CustomItem::Bifn(rhs_value));
-                            let mut lhs_value = BuiltinFn::new();
-                            lhs_value.exe_expr = expr.lhs_cond.unwrap();
-                            self.custom_items.push(CustomItem::Bifn(lhs_value));
-                            self.state = State::Initial;
-                            self.marker = Marker::Init;
-                            return Ok(Some(Flow::Break));
-                        }
-                    }
-                    self.mark_cond_scope(bytes, index+1+end, end)?;
-                    let cond = CustomItem::Cond(Some(branch));
-                    self.custom_items.push(cond);
-                } else {
+                if params.len() != 3 {
                     return Err(CalcError::FuncArityMismatch((end+1, 3)));
                 }
+                let mut branch = Branch::new();
+                match split_cmp(params[0], &self.context)? {
+                    Condition::Value(val) => {
+                        branch.operator = val.operator;
+                        branch.lhs_expr = Some(Arc::from(params[1]));
+                        branch.rhs_expr = Some(Arc::from(params[2]));
+                        branch.value = val.value;
+                    },
+                    Condition::Expr(expr) => {
+                        let mut rhs_value = BuiltinFn::new();
+                        rhs_value.operator = expr.operator;
+                        rhs_value.exe_expr = expr.rhs_cond.unwrap();
+                        rhs_value.lhs_expr = Some(Arc::from(params[1]));
+                        rhs_value.rhs_expr = Some(Arc::from(params[2]));
+                        rhs_value.name = Arc::from(name);
+                        let info = "BuiltinFn data is empty.";
+                        match self.custom_items.last_mut() {
+                            Some(CustomItem::Bifn(var)) => var.locat += index,
+                            Some(_) => { return Err(CalcError::CustomAt((index+1, info))) },
+                            None => self.locat += index,
+                        }
+                        self.custom_items.push(CustomItem::Bifn(rhs_value));
+                        let mut lhs_value = BuiltinFn::new();
+                        lhs_value.exe_expr = expr.lhs_cond.unwrap();
+                        self.custom_items.push(CustomItem::Bifn(lhs_value));
+                        self.state = State::Initial;
+                        self.marker = Marker::Init;
+                        return Ok(Some(Flow::Break));
+                    }
+                }
+                self.mark_cond_scope(bytes, index+1+end, end)?;
+                let cond = CustomItem::Cond(Some(branch));
+                self.custom_items.push(cond);
             } else {
                 return Err(CalcError::SyntaxError(index+1));
             }
