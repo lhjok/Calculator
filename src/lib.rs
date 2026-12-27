@@ -551,6 +551,7 @@ impl ByteExt for u8 {
             b'+' | b'-' => Ok(1),
             b'*' | b'/' | b'%' => Ok(2),
             b'^' => Ok(3),
+            b'&' => Err(CalcError::Custom("Invalid Relational Op")),
             _ => Err(CalcError::UnknownOperator),
         }
     }
@@ -1479,6 +1480,7 @@ impl Calculator {
                         branch.operator = Some(cmp_op);
                         branch.value.push(numbers);
                         cond = Some(branch);
+                        self.operator.push(b'&');
                         self.state = State::Initial;
                         self.marker = Marker::Cond;
                         locat = index + 1;
@@ -1765,6 +1767,7 @@ impl Calculator {
                         branch.operator = cmp_op;
                         branch.value.push(numbers);
                         cond = Some(branch);
+                        self.operator.push(b'&');
                         self.state = State::Initial;
                         self.marker = Marker::Cond;
                         locat = index + 1;
@@ -1784,6 +1787,13 @@ impl Calculator {
                             if let Some(break_res) = self.dispatch_operand(
                                 bytes, params, locat, index
                             )? { return Ok(break_res); }
+                            while self.operator.last() != Some(&b'&') {
+                                if let Some(op) = self.operator.pop() {
+                                    let mut value = op.computing(self)?;
+                                    self.apply_power_negation(op, &mut value);
+                                    self.numbers.push(value);
+                                }
+                            }
                         }
                     }
                     if matches!(self.state, State::Operand) {
