@@ -1783,7 +1783,7 @@ impl Calculator {
                     } else if let Some(cond) = &cond {
                         if cond.operator.is_none() {
                             return Err(CalcError::SyntaxError(index+1));
-                        } else if matches!(self.state, State::Initial) {
+                        } else if matches!(self.state, State::Operator | State::Initial) {
                             if let Some(break_res) = self.dispatch_operand(
                                 bytes, params, locat, index
                             )? { return Ok(break_res); }
