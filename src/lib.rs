@@ -1794,6 +1794,8 @@ impl Calculator {
                                     self.numbers.push(value);
                                 }
                             }
+                            self.state = State::Operand;
+                            self.operator.pop();
                         }
                     }
                     if matches!(self.state, State::Operand) {
