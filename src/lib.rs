@@ -1447,7 +1447,7 @@ impl Calculator {
                             return Err(CalcError::UnknownError);
                         }
                     }
-                    while self.operator.last().is_some_and(|&op| op != b'(') {
+                    while self.operator.last().is_some_and(|&op| !matches!(op, b'(' | b'&')) {
                         let mut curr_prec = ch.priority()?;
                         let prev_prec = self.operator.last().unwrap().priority()?;
                         if prev_prec == 3 && curr_prec == 3 { curr_prec += 1; }
