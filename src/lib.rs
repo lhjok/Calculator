@@ -1550,6 +1550,8 @@ impl Calculator {
                         } else {
                             return Err(CalcError::SyntaxError(index));
                         }
+                    } else if matches!(self.marker, Marker::Cond) {
+                        self.operator.pop().ok_or(CalcError::StackError)?;
                     } else if matches!(self.marker, Marker::Bifn(_)) {
                         let if_func = self.builtin_func(bytes, None, index)?;
                         if let Some(break_func) = if_func {
