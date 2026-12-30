@@ -1494,7 +1494,6 @@ impl Calculator {
                                             }
                                             sum.current += &sum.step;
                                         }
-                                        self.numbers.push(sum.accumulator.clone());
                                     },
                                     Some(Ordering::Less) => {
                                         while sum.current >= sum.end {
@@ -1511,11 +1510,11 @@ impl Calculator {
                                             }
                                             sum.current += &sum.step;
                                         }
-                                        self.numbers.push(sum.accumulator.clone());
                                     },
                                 }
                                 let result = sum.accumulator.clone();
-                                Ok(Flow::Value(result))
+                                self.numbers.push(result);
+                                continue;
                             },
                         },
                     };
