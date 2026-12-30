@@ -1249,7 +1249,7 @@ impl Calculator {
                 let mut sum_params: Vec<Bytes> = Vec::new();
                 extract_arg_groups(sum_tail, &mut sum_params, end)?;
                 if sum_params.len() != 5 {
-                    return Err(CalcError::FuncArityMismatch((end+1, 3)));
+                    return Err(CalcError::FuncArityMismatch((end+1, 5)));
                 } else if let Some(bind) = params {
                     sum.params = bind.to_owned();
                 }
@@ -1486,9 +1486,11 @@ impl Calculator {
                                                 .ok_or(CalcError::UnknownError)?;
                                             *args = sum.current.to_owned();
                                             match self.parse_scope(expr, Some(&sum.params)) {
-                                                Ok(Flow::Finish) =>
+                                                Ok(Flow::Finish) => {
                                                     sum.accumulator += self.numbers.pop()
-                                                    .ok_or(CalcError::StackError)?,
+                                                    .ok_or(CalcError::StackError)?;
+                                                    self.state = State::Initial;
+                                                    self.marker = Marker::Init; },
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
@@ -1502,9 +1504,11 @@ impl Calculator {
                                                 .ok_or(CalcError::UnknownError)?;
                                             *args = sum.current.to_owned();
                                             match self.parse_scope(expr, Some(&sum.params)) {
-                                                Ok(Flow::Finish) =>
+                                                Ok(Flow::Finish) => {
                                                     sum.accumulator += self.numbers.pop()
-                                                    .ok_or(CalcError::StackError)?,
+                                                    .ok_or(CalcError::StackError)?;
+                                                    self.state = State::Initial;
+                                                    self.marker = Marker::Init; },
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
@@ -1514,6 +1518,7 @@ impl Calculator {
                                 }
                                 let result = sum.accumulator.clone();
                                 self.numbers.push(result);
+                                self.state = State::Operand;
                                 Ok(Flow::Finish)
                             },
                         },
