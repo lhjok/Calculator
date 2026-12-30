@@ -1259,7 +1259,11 @@ impl Calculator {
                 sum.name = Arc::from(name);
                 let mut items: Vec<CustomItem> = Vec::new();
                 match parsed_expr(&sum_params[1], &self.context)? {
-                    ParsedExpr::Value(val) => sum.start = val,
+                    ParsedExpr::Value(value) => {
+                        sum.current = value.clone();
+                        sum.params.args.push(value.clone());
+                        sum.start = value;
+                    },
                     ParsedExpr::Expr(expr) => {
                         sum.args.push(Arc::from("start"));
                         let spec = ExprSpec::from(Arc::from(name), expr);
@@ -1267,7 +1271,7 @@ impl Calculator {
                     }
                 }
                 match parsed_expr(&sum_params[2], &self.context)? {
-                    ParsedExpr::Value(val) => sum.end = val,
+                    ParsedExpr::Value(value) => sum.end = value,
                     ParsedExpr::Expr(expr) => {
                         sum.args.push(Arc::from("end"));
                         let spec = ExprSpec::from(Arc::from(name), expr);
@@ -1275,7 +1279,7 @@ impl Calculator {
                     }
                 }
                 match parsed_expr(&sum_params[3], &self.context)? {
-                    ParsedExpr::Value(val) => sum.step = val,
+                    ParsedExpr::Value(value) => sum.step = value,
                     ParsedExpr::Expr(expr) => {
                         sum.args.push(Arc::from("step"));
                         let spec = ExprSpec::from(Arc::from(name), expr);
