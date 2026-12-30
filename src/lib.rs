@@ -1514,8 +1514,7 @@ impl Calculator {
                                 }
                                 let result = sum.accumulator.clone();
                                 self.numbers.push(result);
-                                self.custom_items.pop();
-                                continue;
+                                Ok(Flow::Finish)
                             },
                         },
                     };
