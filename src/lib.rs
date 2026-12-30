@@ -24,7 +24,7 @@ enum Marker {
     Number,
     Negate,
     LParen,
-    Bifn(BuiltinFn),
+    Bifn(Bytes),
     RParen,
     Comma,
     Cond,
@@ -84,10 +84,16 @@ enum CustomItem {
 }
 
 #[derive(Clone)]
+enum BuiltinFn {
+    Expr(ExprSpec),
+    Sum(SumSpec),
+}
+
+#[derive(Clone)]
 enum ScopeTask {
     Cond(Bytes),
     Func((Bytes, Arc<ArgBind>)),
-    Bifn(Bytes),
+    Bifn(BuiltinFn),
     Var(Bytes),
 }
 
@@ -98,9 +104,9 @@ enum Mutability {
 }
 
 #[derive(Clone)]
-enum Condition {
-    Value(CondExpr),
-    Expr(LRCond),
+enum ParsedExpr {
+    Value(Float),
+    Expr(Bytes),
 }
 
 #[derive(Clone, Debug)]
@@ -360,24 +366,13 @@ static MATH2: Map<&'static [u8], MathFn2> = phf_map! {
 #[derive(Clone)]
 struct Branch {
     locat: usize,
+    lhs_value: Float,
+    pos_name: Vec<Arc<str>>,
     operator: Option<CmpOp>,
     rst_expr: Option<Bytes>,
     lhs_expr: Option<Bytes>,
     rhs_expr: Option<Bytes>,
-    value: Vec<Float>,
-}
-
-#[derive(Clone)]
-struct CondExpr {
-    operator: Option<CmpOp>,
-    value: Vec<Float>,
-}
-
-#[derive(Clone)]
-struct LRCond {
-    lhs_cond: Option<Bytes>,
-    operator: Option<CmpOp>,
-    rhs_cond: Option<Bytes>,
+    rhs_value: Float,
 }
 
 #[derive(Clone)]
@@ -400,12 +395,25 @@ struct CustomVar {
 }
 
 #[derive(Clone)]
-struct BuiltinFn {
+struct SumSpec {
     locat: usize,
-    operator: Option<CmpOp>,
-    lhs_expr: Option<Bytes>,
-    rhs_expr: Option<Bytes>,
-    exe_expr: Bytes,
+    start: Float,
+    current: Float,
+    expression: Bytes,
+    rst_expr: Option<Bytes>,
+    accumulator: Float,
+    params: ArgBind,
+    args: Vec<Arc<str>>,
+    variable: Bytes,
+    name: Bytes,
+    step: Float,
+    end: Float,
+}
+
+#[derive(Clone)]
+struct ExprSpec {
+    locat: usize,
+    expression: Bytes,
     name: Bytes,
 }
 
@@ -438,6 +446,7 @@ pub struct Calculator {
     environ: Environment,
     negations: Vec<Negate>,
     custom_items: Vec<CustomItem>,
+    swap_items: Vec<CustomItem>,
     function: Vec<(Option<MathFn1>, Option<MathFn2>)>,
     custom_funcs: Vec<Option<FuncEntry>>,
     parameter: Vec<Option<usize>>,
@@ -477,45 +486,61 @@ fn find_rparen(expr: &[u8]) -> Option<usize> {
     })
 }
 
-fn split_cmp(expr: &[u8], ctx: &Context) -> Result<Condition, CalcError> {
+fn extract_arg_groups(
+    bytes: &[u8], params: &mut Vec<Bytes>, end: usize,
+) -> Result<(), CalcError> {
+    let (mut depth, mut start) = (0, 0);
+    let param = &bytes[..end];
+    for (i, &byte) in param.iter().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' => if depth == 0 {
+                let err = "Expected opening parenthesis '('";
+                return Err(CalcError::Custom(err));
+            } else { depth -= 1; },
+            b',' if depth == 0 => {
+                let param = param[start..i].trim_ascii();
+                params.push(Arc::from(param));
+                start = i + 1; },
+            _ => continue,
+        }
+    }
+    if depth != 0 {
+        let err = "Expected opening parenthesis ')'";
+        Err(CalcError::Custom(err))
+    } else {
+        let param = param[start..].trim_ascii();
+        params.push(Arc::from(param)); Ok(())
+    }
+}
+
+fn split_cmp(expr: &[u8]) -> Result<(&[u8], CmpOp, &[u8]), CalcError> {
     let op_start = expr.iter().position(|b|
         matches!(b, b'<' | b'>' | b'=' | b'!'))
         .ok_or(CalcError::SyntaxError(0))?;
     let op_len = expr[op_start..].iter().take_while(
         |b| matches!(b, b'<' | b'>' | b'=' | b'!')).count();
     let op_end = op_start + op_len;
-    let lhs_cond = expr[..op_start].trim_ascii();
     let operator = &expr[op_start..op_end];
-    let rhs_cond = expr[op_end..].trim_ascii();
-    let mut value: Vec<Float> = Vec::new();
     let cmp_op = match operator {
-        b"<" => Some(CmpOp::Lt), b">" => Some(CmpOp::Gt),
-        b"<=" => Some(CmpOp::Le), b">=" => Some(CmpOp::Ge),
-        b"==" => Some(CmpOp::Eq), b"!=" => Some(CmpOp::Ne),
+        b"<" => CmpOp::Lt, b">" => CmpOp::Gt,
+        b"<=" => CmpOp::Le, b">=" => CmpOp::Ge,
+        b"==" => CmpOp::Eq, b"!=" => CmpOp::Ne,
         _ => return Err(CalcError::UnknownOperator),
     };
-    let lhs_float = match Float::parse(lhs_cond) {
-        Ok(valid) => Float::with_val(ctx.prec, valid).accuracy(ctx),
-        Err(_) => {
-            let lhs_cond = Some(Arc::from(lhs_cond));
-            let rhs_cond = Some(Arc::from(rhs_cond));
-            let expr = LRCond::from(lhs_cond, cmp_op, rhs_cond);
-            return Ok(Condition::Expr(expr));
-        },
-    };
-    value.push(lhs_float?);
-    let rhs_float = match Float::parse(rhs_cond) {
-        Ok(valid) => Float::with_val(ctx.prec, valid).accuracy(ctx),
-        Err(_) => {
-            let lhs_cond = Some(Arc::from(lhs_cond));
-            let rhs_cond = Some(Arc::from(rhs_cond));
-            let expr = LRCond::from(lhs_cond, cmp_op, rhs_cond);
-            return Ok(Condition::Expr(expr));
-        },
-    };
-    value.push(rhs_float?);
-    let result = CondExpr::from(cmp_op, value);
-    Ok(Condition::Value(result))
+    let lhs_cond = expr[..op_start].trim_ascii();
+    let rhs_cond = expr[op_end..].trim_ascii();
+    Ok((lhs_cond, cmp_op, rhs_cond))
+}
+
+fn parsed_expr(expr: &[u8], ctx: &Context) -> Result<ParsedExpr, CalcError> {
+    match Float::parse(expr) {
+        Err(_) => return Ok(ParsedExpr::Expr(Arc::from(expr))),
+        Ok(valid) => {
+            let value = Float::with_val(ctx.prec, valid).accuracy(ctx)?;
+            Ok(ParsedExpr::Value(value))
+        }
+    }
 }
 
 /// Extension trait for `u8` to handle operator logic.
@@ -754,43 +779,42 @@ impl CmpOp {
     }
 }
 
-impl CondExpr {
-    fn from(op: Option<CmpOp>, val: Vec<Float>) -> Self {
-        Self { operator: op, value: val }
-    }
-}
-
-impl LRCond {
-    fn from(
-        lhs: Option<Arc<[u8]>>, op: Option<CmpOp>,
-        rhs: Option<Arc<[u8]>>,
-    ) -> Self {
+impl SumSpec {
+    fn new(prec: u32) -> Self {
         Self {
-            lhs_cond: lhs, operator: op,
-            rhs_cond: rhs,
+            locat: 0,
+            rst_expr: None,
+            name: Arc::new([]),
+            start: Float::new(prec),
+            current: Float::new(prec),
+            expression: Arc::new([]),
+            accumulator: Float::new(prec),
+            variable: Arc::new([]),
+            params: ArgBind::new(),
+            step: Float::new(prec),
+            end: Float::new(prec),
+            args: Vec::new(),
         }
     }
 }
 
-impl BuiltinFn {
-    fn new() -> Self {
+impl ExprSpec {
+    fn from(name: Bytes, expr: Bytes) -> Self {
         Self {
-            locat: 0,
-            operator: None,
-            name: Arc::new([]),
-            lhs_expr: None,
-            exe_expr: Arc::new([]),
-            rhs_expr: None,
+            locat: 0, name,
+            expression: expr,
         }
     }
 }
 
 impl Branch {
-    fn new() -> Self {
+    fn new(prec: u32) -> Self {
         Self {
             operator: None,
             lhs_expr: None,
-            value: Vec::new(),
+            pos_name: Vec::new(),
+            lhs_value: Float::new(prec),
+            rhs_value: Float::new(prec),
             rst_expr: None,
             rhs_expr: None,
             locat: 0,
@@ -814,6 +838,12 @@ impl FuncEntry {
 }
 
 impl ArgBind {
+    fn new() -> Self {
+        Self {
+            args: Vec::new(),
+            params: Vec::new(),
+        }
+    }
     fn from(args: Vec<Float>, params: Vec<Bytes>) -> Self {
         Self { args, params }
     }
@@ -872,7 +902,8 @@ impl Calculator {
             context: Context::new(prec),
             numbers: Vec::with_capacity(96),
             operator: Vec::with_capacity(64),
-            custom_items: Vec::with_capacity(64),
+            custom_items: Vec::with_capacity(96),
+            swap_items: Vec::with_capacity(32),
             negations: vec![Negate::Init; 64],
             function: vec![(None, None); 32],
             custom_funcs: vec![None; 32],
@@ -891,18 +922,19 @@ impl Calculator {
 
     /// Pre-allocates capacity for the numbers stack to avoid frequent reallocations.
     pub fn set_numbers_size(&mut self, size: usize) -> &mut Self {
+        self.custom_items = Vec::with_capacity(size.max(96));
         self.numbers = Vec::with_capacity(size.max(96)); self
     }
 
     /// Pre-allocates capacity for the operator stack to avoid frequent reallocations.
     pub fn set_operator_size(&mut self, size: usize) -> &mut Self {
         self.operator = Vec::with_capacity(size.max(64));
-        self.custom_items = Vec::with_capacity(size.max(64));
         self.negations = vec![Negate::Init; size.max(64)]; self
     }
 
     /// Pre-allocates capacity for the function and parameter storage vectors to avoid frequent reallocations.
     pub fn set_function_size(&mut self, size: usize) -> &mut Self {
+        self.swap_items = Vec::with_capacity(size.max(32));
         self.custom_funcs = vec![None; size.max(32)];
         self.function = vec![(None, None); size.max(32)];
         self.parameter = vec![None; size.max(32)]; self
@@ -1090,83 +1122,175 @@ impl Calculator {
         }
     }
 
+    fn mark_sum_scope(
+        &mut self, expr: &[u8], locat: usize, end: usize,
+    ) -> Result<(), CalcError> {
+        let info = "SumFn data is empty.";
+        match self.custom_items.last_mut() {
+            Some(CustomItem::Bifn(BuiltinFn::Sum(sum))) => {
+                if let Some(rst) = &sum.rst_expr {
+                    if rst.len() != expr.len() {
+                        sum.locat = 0; } }
+                sum.rst_expr = Some(Arc::from(expr));
+                sum.locat += locat; Ok(()) },
+            Some(_) => { Err(CalcError::CustomAt((end+1, info))) },
+            None => { self.locat += locat; Ok(()) },
+        }
+    }
+
     fn builtin_func(
-        &mut self, bytes: &[u8], name: Option<&[u8]>, index: usize,
+        &mut self, bytes: &[u8], name: Option<&[u8]>,
+        params: Option<&ArgBind>, index: usize,
     ) -> Result<Option<Flow>, CalcError> {
         let name = if let Marker::Bifn(bifn) = &self.marker {
-            bifn.name.as_ref() } else if let Some(name) = name {
-            name } else { b"" };
+            bifn.as_ref()
+        } else if let Some(name) = name { name } else {
+            return Err(CalcError::UnknownError)
+        };
         if matches!(name, b"if") {
             let cond_tail = &bytes[index+1..];
             let end = find_rparen(cond_tail)
             .ok_or(CalcError::SyntaxError(index+1))?;
-            if let Marker::Bifn(bifn) = &self.marker {
-                let mut branch = Branch::new();
-                let mut value: Vec<Float> = Vec::new();
-                branch.operator = bifn.operator;
-                branch.lhs_expr = bifn.lhs_expr.clone();
-                branch.rhs_expr = bifn.rhs_expr.clone();
-                let rhs_val = self.numbers.pop().ok_or(CalcError::StackError)?;
-                let lhs_val = self.numbers.pop().ok_or(CalcError::StackError)?;
-                value.push(lhs_val); value.push(rhs_val);
-                branch.value = value;
-                self.mark_cond_scope(bytes, index+1+end, end)?;
-                let cond = CustomItem::Cond(Some(branch));
-                self.custom_items.push(cond);
-            } else if matches!(self.marker, Marker::Char) {
-                let mut params = Vec::new();
-                let (mut depth, mut start) = (0, 0);
-                let param = &cond_tail[..end];
-                for (i, &byte) in param.iter().enumerate() {
-                    match byte {
-                        b'(' => depth += 1,
-                        b')' => if depth == 0 {
-                            let err = "Expected opening parenthesis '('";
-                            return Err(CalcError::Custom(err));
-                        } else { depth -= 1; },
-                        b',' if depth == 0 => {
-                            params.push(param[start..i].trim_ascii());
-                            start = i + 1; },
-                        _ => continue,
+            if let Marker::Bifn(_) = &self.marker {
+                let mut item = self.swap_items.pop()
+                    .ok_or(CalcError::StackError)?;
+                let CustomItem::Cond(Some(cond)) = &mut item else {
+                    return Err(CalcError::Custom("No matching entry"))
+                };
+                for arg in &cond.pos_name {
+                    let value = self.numbers.pop()
+                        .ok_or(CalcError::StackError)?;
+                    let error = Err(CalcError::UnknownError);
+                    match arg.as_ref() {
+                        "lhs" => cond.lhs_value = value,
+                        "rhs" => cond.rhs_value = value,
+                        _ => return error
                     }
                 }
-                if depth != 0 {
-                    let err = "Expected opening parenthesis ')'";
-                    return Err(CalcError::Custom(err));
-                } else {
-                    params.push(param[start..].trim_ascii());
-                }
+                self.mark_cond_scope(bytes, index+1+end, end)?;
+                self.custom_items.push(item);
+            } else if matches!(self.marker, Marker::Char) {
+                let mut params: Vec<Bytes> = Vec::new();
+                extract_arg_groups(cond_tail, &mut params, end)?;
                 if params.len() != 3 {
                     return Err(CalcError::FuncArityMismatch((end+1, 3)));
                 }
-                let mut branch = Branch::new();
-                match split_cmp(params[0], &self.context)? {
-                    Condition::Value(val) => {
-                        branch.operator = val.operator;
-                        branch.lhs_expr = Some(Arc::from(params[1]));
-                        branch.rhs_expr = Some(Arc::from(params[2]));
-                        branch.value = val.value;
-                    },
-                    Condition::Expr(expr) => {
-                        let mut rhs_value = BuiltinFn::new();
-                        rhs_value.operator = expr.operator;
-                        rhs_value.exe_expr = expr.rhs_cond.unwrap();
-                        rhs_value.lhs_expr = Some(Arc::from(params[1]));
-                        rhs_value.rhs_expr = Some(Arc::from(params[2]));
-                        rhs_value.name = Arc::from(name);
-                        self.mark_cond_scope(bytes, index, index)?;
-                        self.custom_items.push(CustomItem::Bifn(rhs_value));
-                        let mut lhs_value = BuiltinFn::new();
-                        lhs_value.exe_expr = expr.lhs_cond.unwrap();
-                        self.custom_items.push(CustomItem::Bifn(lhs_value));
-                        self.state = State::Initial;
-                        self.marker = Marker::Init;
-                        return Ok(Some(Flow::Break));
+                let mut branch = Branch::new(self.context.prec);
+                let (lhs, cmp_op, rhs) = split_cmp(&params[0])?;
+                branch.lhs_expr = Some(params[1].clone());
+                branch.rhs_expr = Some(params[2].clone());
+                branch.operator = Some(cmp_op);
+                let mut items: Vec<CustomItem> = Vec::new();
+                match parsed_expr(lhs, &self.context)? {
+                    ParsedExpr::Value(val) => branch.lhs_value = val,
+                    ParsedExpr::Expr(expr) => {
+                        branch.pos_name.push(Arc::from("lhs"));
+                        let spec = ExprSpec::from(Arc::from(name), expr);
+                        items.push(CustomItem::Bifn(BuiltinFn::Expr(spec)));
                     }
                 }
-                self.mark_cond_scope(bytes, index+1+end, end)?;
+                match parsed_expr(rhs, &self.context)? {
+                    ParsedExpr::Value(val) => branch.rhs_value = val,
+                    ParsedExpr::Expr(expr) => {
+                        branch.pos_name.push(Arc::from("rhs"));
+                        let spec = ExprSpec::from(Arc::from(name), expr);
+                        items.push(CustomItem::Bifn(BuiltinFn::Expr(spec)));
+                    }
+                }
                 let cond = CustomItem::Cond(Some(branch));
-                self.custom_items.push(cond);
+                if items.is_empty() {
+                    self.mark_cond_scope(bytes, index+1+end, end)?;
+                    self.custom_items.push(cond);
+                } else {
+                    self.swap_items.push(cond);
+                    self.mark_cond_scope(bytes, index, index)?;
+                    self.custom_items.append(&mut items);
+                    self.state = State::Initial;
+                    self.marker = Marker::Init;
+                    return Ok(Some(Flow::Break));
+                }
+            } else {
+                return Err(CalcError::SyntaxError(index+1));
+            }
+            self.bracket += 1;
+            self.operator.push(b'(');
+            self.state = State::Initial;
+            self.marker = Marker::Init;
+            return Ok(Some(Flow::Break));
+        } else if matches!(name, b"sum") {
+            let sum_tail = &bytes[index+1..];
+            let end = find_rparen(sum_tail)
+            .ok_or(CalcError::SyntaxError(index+1))?;
+            if let Marker::Bifn(_) = &self.marker {
+                let mut item = self.swap_items.pop()
+                    .ok_or(CalcError::StackError)?;
+                let CustomItem::Bifn(BuiltinFn::Sum(sum)) = &mut item else {
+                    return Err(CalcError::UnknownError)
+                };
+                for arg in &sum.args {
+                    let value = self.numbers.pop()
+                        .ok_or(CalcError::StackError)?;
+                    let error = Err(CalcError::UnknownError);
+                    match arg.as_ref() {
+                        "end" => sum.end = value,
+                        "start" => sum.start = value,
+                        "step" => sum.step = value,
+                        _ => return error
+                    }
+                }
+                self.mark_sum_scope(bytes, index+1+end, end)?;
+                self.custom_items.push(item);
+            } else if matches!(self.marker, Marker::Char) {
+                let mut sum = SumSpec::new(self.context.prec);
+                let mut sum_params: Vec<Bytes> = Vec::new();
+                extract_arg_groups(sum_tail, &mut sum_params, end)?;
+                if sum_params.len() != 5 {
+                    return Err(CalcError::FuncArityMismatch((end+1, 3)));
+                } else if let Some(bind) = params {
+                    sum.params = bind.to_owned();
+                }
+                sum.variable = Arc::from(sum_params[0].clone());
+                sum.expression = Arc::from(sum_params[4].clone());
+                sum.params.params.push(Arc::from(sum_params[0].clone()));
+                sum.name = Arc::from(name);
+                let mut items: Vec<CustomItem> = Vec::new();
+                match parsed_expr(&sum_params[1], &self.context)? {
+                    ParsedExpr::Value(val) => sum.start = val,
+                    ParsedExpr::Expr(expr) => {
+                        sum.args.push(Arc::from("start"));
+                        let spec = ExprSpec::from(Arc::from(name), expr);
+                        items.push(CustomItem::Bifn(BuiltinFn::Expr(spec)));
+                    }
+                }
+                match parsed_expr(&sum_params[2], &self.context)? {
+                    ParsedExpr::Value(val) => sum.end = val,
+                    ParsedExpr::Expr(expr) => {
+                        sum.args.push(Arc::from("end"));
+                        let spec = ExprSpec::from(Arc::from(name), expr);
+                        items.push(CustomItem::Bifn(BuiltinFn::Expr(spec)));
+                    }
+                }
+                match parsed_expr(&sum_params[3], &self.context)? {
+                    ParsedExpr::Value(val) => sum.step = val,
+                    ParsedExpr::Expr(expr) => {
+                        sum.args.push(Arc::from("step"));
+                        let spec = ExprSpec::from(Arc::from(name), expr);
+                        items.push(CustomItem::Bifn(BuiltinFn::Expr(spec)));
+                    }
+                }
+                let sum_fn = BuiltinFn::Sum(sum);
+                let sum_item = CustomItem::Bifn(sum_fn);
+                if items.is_empty() {
+                    self.mark_sum_scope(bytes, index+1+end, end)?;
+                    self.custom_items.push(sum_item);
+                } else {
+                    self.swap_items.push(sum_item);
+                    self.mark_sum_scope(bytes, index, index)?;
+                    self.custom_items.append(&mut items);
+                    self.state = State::Initial;
+                    self.marker = Marker::Init;
+                    return Ok(Some(Flow::Break));
+                }
             } else {
                 return Err(CalcError::SyntaxError(index+1));
             }
@@ -1204,14 +1328,18 @@ impl Calculator {
         }
         match self.custom_items.last() {
             None => {
-                let res = self.numbers.pop()
+                let result = self.numbers.pop()
                     .ok_or(CalcError::StackError)?;
-                self.reset(); Ok(Flow::Value(res))
+                self.reset(); Ok(Flow::Value(result))
             },
-            Some(CustomItem::Bifn(bifn)) => {
+            Some(CustomItem::Bifn(item)) => {
                 self.state = State::Initial;
-                self.marker = Marker::Bifn(bifn.clone());
-                Ok(Flow::Finish)
+                self.marker = match item {
+                    BuiltinFn::Expr(expr) =>
+                        Marker::Bifn(expr.name.clone()),
+                    BuiltinFn::Sum(sum) =>
+                        Marker::Bifn(sum.name.clone()),
+                }; Ok(Flow::Finish)
             },
             Some(CustomItem::Func(_)) => {
                 self.marker = Marker::Func;
@@ -1287,7 +1415,7 @@ impl Calculator {
                     },
                 }
             } else if self.custom_items.len() > 0 {
-                let scope_task: Option<ScopeTask> = {
+                let mut scope_task: Option<ScopeTask> = {
                     let custom = self.custom_items.last_mut()
                         .ok_or(CalcError::StackError)?;
                     match custom {
@@ -1299,8 +1427,9 @@ impl Calculator {
                         },
                         CustomItem::Cond(branch) => {
                             if let Some(cond) = branch.as_mut() {
-                                let vals = &cond.value;
-                                let value = vals[0].partial_cmp(&vals[1]);
+                                let lhs_value = &cond.lhs_value;
+                                let rhs_value = &cond.rhs_value;
+                                let value = lhs_value.partial_cmp(rhs_value);
                                 let op = cond.operator.unwrap();
                                 let expr = if op.matches(value) {
                                     cond.lhs_expr.take()
@@ -1317,9 +1446,8 @@ impl Calculator {
                             }
                         },
                         CustomItem::Bifn(bifn) => {
-                            let expression = bifn.exe_expr.as_ref();
-                            let bytes = Arc::from(&expression[bifn.locat..]);
-                            Some(ScopeTask::Bifn(bytes))
+                            let result = bifn.to_owned();
+                            Some(ScopeTask::Bifn(result))
                         },
                         CustomItem::Var(var) => {
                             let expression = var.expression.as_ref();
@@ -1328,12 +1456,52 @@ impl Calculator {
                         },
                     }
                 };
-                if let Some(task) = &scope_task {
+                if let Some(task) = &mut scope_task {
                     let flow = match task {
                         ScopeTask::Cond(expr) => self.parse_scope(expr.as_ref(), None),
                         ScopeTask::Func((bytes, params)) => self.parse_scope(bytes.as_ref(), Some(params)),
-                        ScopeTask::Bifn(expr) => self.parse_scope(expr.as_ref(), None),
                         ScopeTask::Var(expr) => self.parse_scope(expr.as_ref(), None),
+                        ScopeTask::Bifn(bifn) => match bifn {
+                            BuiltinFn::Expr(expr) => {
+                                let expression = expr.expression.as_ref();
+                                self.parse_scope(&expression[expr.locat..], None)
+                            },
+                            BuiltinFn::Sum(sum) => {
+                                match sum.step.cmp0() {
+                                    Some(Ordering::Equal) | None => {
+                                        return Err(CalcError::Custom("Step size cannot be zero."))
+                                    },
+                                    Some(Ordering::Greater) => {
+                                        while sum.current <= sum.end {
+                                            let expr = sum.expression.as_ref();
+                                            let args = sum.params.args.last_mut().unwrap();
+                                            *args = sum.current.to_owned();
+                                            match self.parse_scope(expr, Some(&sum.params)) {
+                                                Ok(Flow::Value(val)) => sum.accumulator += val,
+                                                Ok(_) => return Err(CalcError::UnknownError),
+                                                Err(err) => return Err(err),
+                                            }
+                                            sum.current += &sum.step;
+                                        }
+                                    },
+                                    Some(Ordering::Less) => {
+                                        while sum.current >= sum.end {
+                                            let expr = sum.expression.as_ref();
+                                            let args = sum.params.args.last_mut().unwrap();
+                                            *args = sum.current.to_owned();
+                                            match self.parse_scope(expr, Some(&sum.params)) {
+                                                Ok(Flow::Value(val)) => sum.accumulator += val,
+                                                Ok(_) => return Err(CalcError::UnknownError),
+                                                Err(err) => return Err(err),
+                                            }
+                                            sum.current += &sum.step;
+                                        }
+                                    },
+                                }
+                                let result = sum.accumulator.clone();
+                                Ok(Flow::Value(result))
+                            },
+                        },
                     };
                     match flow {
                         Err(err) => return Err(err),
@@ -1474,11 +1642,11 @@ impl Calculator {
                     }
                     let bytes_len = bytes.len() > index+2;
                     if bytes_len && !matches!(&bytes[index..index+2], b"<=" | b">=") {
-                        let mut branch = Branch::new();
+                        let mut branch = Branch::new(self.context.prec);
                         let cmp_op = if ch == b'<' { CmpOp::Lt } else { CmpOp::Gt };
                         let numbers = self.numbers.pop().ok_or(CalcError::StackError)?;
                         branch.operator = Some(cmp_op);
-                        branch.value.push(numbers);
+                        branch.lhs_value = numbers;
                         cond = Some(branch);
                         self.operator.push(b'&');
                         self.state = State::Initial;
@@ -1553,13 +1721,13 @@ impl Calculator {
                     } else if matches!(self.marker, Marker::Cond) {
                         self.operator.pop().ok_or(CalcError::StackError)?;
                     } else if matches!(self.marker, Marker::Bifn(_)) {
-                        let if_func = self.builtin_func(bytes, None, index)?;
+                        let if_func = self.builtin_func(bytes, None, None, index)?;
                         if let Some(break_func) = if_func {
                             return Ok(break_func);
                         }
                     } else if matches!(self.marker, Marker::Char) {
                         let name = &bytes[locat..index];
-                        let if_func = self.builtin_func(bytes, Some(name), index)?;
+                        let if_func = self.builtin_func(bytes, Some(name), params, index)?;
                         self.negate = Negate::Init;
                         let target_idx = self.bracket + 1;
                         self.is_resize_func(target_idx);
@@ -1764,10 +1932,10 @@ impl Calculator {
                             b"==" => Some(CmpOp::Eq), b"!=" => Some(CmpOp::Ne),
                             _ => None,
                         };
-                        let mut branch = Branch::new();
+                        let mut branch = Branch::new(self.context.prec);
                         let numbers = self.numbers.pop().ok_or(CalcError::StackError)?;
                         branch.operator = cmp_op;
-                        branch.value.push(numbers);
+                        branch.lhs_value = numbers;
                         cond = Some(branch);
                         self.operator.push(b'&');
                         self.state = State::Initial;
@@ -1839,7 +2007,8 @@ impl Calculator {
                         }
                         if let Some(branch) = &mut cond {
                             branch.lhs_expr = Some(lhs_expr);
-                            branch.value.push(self.numbers.pop().ok_or(CalcError::StackError)?);
+                            branch.rhs_value = self.numbers.pop()
+                                .ok_or(CalcError::StackError)?;
                             branch.rhs_expr = Some(rhs_expr);
                         } else {
                             return Err(CalcError::SyntaxError(index+1));
