@@ -1453,14 +1453,14 @@ impl Calculator {
                                 return Err(CalcError::Custom(info));
                             }
                         },
-                        CustomItem::Bifn(bifn) => {
-                            let result = bifn.to_owned();
-                            Some(ScopeTask::Bifn(result))
-                        },
                         CustomItem::Var(var) => {
                             let expression = var.expression.as_ref();
                             let bytes = Arc::from(&expression[var.locat..]);
                             Some(ScopeTask::Var(bytes))
+                        },
+                        CustomItem::Bifn(bifn) => {
+                            let result = bifn.to_owned();
+                            Some(ScopeTask::Bifn(result))
                         },
                     }
                 };
