@@ -1486,12 +1486,15 @@ impl Calculator {
                                                 .ok_or(CalcError::UnknownError)?;
                                             *args = sum.current.to_owned();
                                             match self.parse_scope(expr, Some(&sum.params)) {
-                                                Ok(Flow::Value(val)) => sum.accumulator += val,
+                                                Ok(Flow::Finish) =>
+                                                    sum.accumulator += self.numbers.pop()
+                                                    .ok_or(CalcError::StackError)?,
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
                                             sum.current += &sum.step;
                                         }
+                                        self.numbers.push(sum.accumulator.clone());
                                     },
                                     Some(Ordering::Less) => {
                                         while sum.current >= sum.end {
@@ -1500,12 +1503,15 @@ impl Calculator {
                                                 .ok_or(CalcError::UnknownError)?;
                                             *args = sum.current.to_owned();
                                             match self.parse_scope(expr, Some(&sum.params)) {
-                                                Ok(Flow::Value(val)) => sum.accumulator += val,
+                                                Ok(Flow::Finish) =>
+                                                    sum.accumulator += self.numbers.pop()
+                                                    .ok_or(CalcError::StackError)?,
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
                                             sum.current += &sum.step;
                                         }
+                                        self.numbers.push(sum.accumulator.clone());
                                     },
                                 }
                                 let result = sum.accumulator.clone();
