@@ -1233,7 +1233,11 @@ impl Calculator {
                     let error = Err(CalcError::UnknownError);
                     match arg.as_ref() {
                         "end" => sum.end = value,
-                        "start" => sum.start = value,
+                        "start" => {
+                            sum.current = value.clone();
+                            sum.params.args.push(value.clone());
+                            sum.start = value;
+                        },
                         "step" => sum.step = value,
                         _ => return error
                     }
@@ -1474,7 +1478,8 @@ impl Calculator {
                                     Some(Ordering::Greater) => {
                                         while sum.current <= sum.end {
                                             let expr = sum.expression.as_ref();
-                                            let args = sum.params.args.last_mut().unwrap();
+                                            let args = sum.params.args.last_mut()
+                                                .ok_or(CalcError::UnknownError)?;
                                             *args = sum.current.to_owned();
                                             match self.parse_scope(expr, Some(&sum.params)) {
                                                 Ok(Flow::Value(val)) => sum.accumulator += val,
@@ -1487,7 +1492,8 @@ impl Calculator {
                                     Some(Ordering::Less) => {
                                         while sum.current >= sum.end {
                                             let expr = sum.expression.as_ref();
-                                            let args = sum.params.args.last_mut().unwrap();
+                                            let args = sum.params.args.last_mut()
+                                                .ok_or(CalcError::UnknownError)?;
                                             *args = sum.current.to_owned();
                                             match self.parse_scope(expr, Some(&sum.params)) {
                                                 Ok(Flow::Value(val)) => sum.accumulator += val,
