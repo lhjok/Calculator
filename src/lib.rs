@@ -1812,7 +1812,7 @@ impl Calculator {
                                 locat = index + 1;
                                 continue;
                             }
-                            if matches!(self.marker, Marker::Func | Marker::Cond) {
+                            if matches!(self.marker, Marker::Func | Marker::Cond | Marker::Bifn(_)) {
                                 self.operator.pop().ok_or(CalcError::StackError)?;
                                 let mut func_val = self.numbers.pop().ok_or(CalcError::StackError)?;
                                 self.apply_unary_minus(&mut func_val);
