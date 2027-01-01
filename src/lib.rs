@@ -1058,17 +1058,19 @@ impl Calculator {
         let name = &expr[locat..index];
         if let Some(param) = params {
             if param.params.len() == param.args.len() {
-                let pos = param.params.iter().position(|x| x.as_ref() == name);
-                let index = pos.ok_or(CalcError::UnknownError)?;
-                let value = param.args.get(index).ok_or(CalcError::UnknownError)?;
-                self.state = State::Operand;
-                return eval_factorial(self, value.to_owned());
+                let find_param = param.params.iter().position(|x| x.as_ref() == name);
+                if let Some(index) = find_param {
+                    let value = param.args.get(index).ok_or(CalcError::UnknownError)?;
+                    self.state = State::Operand;
+                    return eval_factorial(self, value.to_owned());
+                }
             } else {
                 let num = param.params.len();
                 let index = if expr.len() > index { index + 1 } else { index };
                 return Err(CalcError::FuncArityMismatch((index, num)));
             }
-        } else if let Some(value) = self.environ.variables.get(name) {
+        }
+        if let Some(value) = self.environ.variables.get(name) {
             if let VarEntry::Value(val) = value {
                 self.numbers.push(val.to_owned());
                 self.state = State::Operand;
