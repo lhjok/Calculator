@@ -400,6 +400,7 @@ struct SumSpec {
     start: Float,
     current: Float,
     expression: Bytes,
+    is_finalized: bool,
     rst_expr: Option<Bytes>,
     accumulator: Float,
     params: ArgBind,
@@ -785,6 +786,7 @@ impl SumSpec {
             locat: 0,
             rst_expr: None,
             name: Arc::new([]),
+            is_finalized: false,
             start: Float::new(prec),
             current: Float::new(prec),
             expression: Arc::new([]),
@@ -1125,7 +1127,7 @@ impl Calculator {
     }
 
     fn mark_sum_scope(
-        &mut self, expr: &[u8], locat: usize, end: usize,
+        &mut self, expr: &[u8], locat: usize, end: usize, is_finalized: bool,
     ) -> Result<(), CalcError> {
         let info = "SumFn data is empty.";
         match self.custom_items.last_mut() {
@@ -1135,6 +1137,7 @@ impl Calculator {
                 let expr_len = (sum.locat + locat) >= sum.expression.len();
                 if rst_expr || expr_len { sum.locat = 0; }
                 sum.rst_expr = Some(Arc::from(expr));
+                sum.is_finalized = is_finalized;
                 sum.locat += locat; Ok(()) },
             Some(_) => { Err(CalcError::CustomAt((end+1, info))) },
             None => { self.locat += locat; Ok(()) },
@@ -1245,7 +1248,7 @@ impl Calculator {
                         _ => return error
                     }
                 }
-                self.mark_sum_scope(bytes, index+1+end, end)?;
+                self.mark_sum_scope(bytes, index+1+end, end, true)?;
                 self.custom_items.push(item);
             } else if matches!(self.marker, Marker::Char) {
                 let mut sum = SumSpec::new(self.context.prec);
@@ -1292,11 +1295,11 @@ impl Calculator {
                 let sum_fn = BuiltinFn::Sum(sum);
                 let sum_item = CustomItem::Bifn(sum_fn);
                 if items.is_empty() {
-                    self.mark_sum_scope(bytes, index+1+end, end)?;
+                    self.mark_sum_scope(bytes, index+1+end, end, true)?;
                     self.custom_items.push(sum_item);
                 } else {
                     self.swap_items.push(sum_item);
-                    self.mark_sum_scope(bytes, index, index)?;
+                    self.mark_sum_scope(bytes, index, index, false)?;
                     self.custom_items.append(&mut items);
                     self.state = State::Initial;
                     self.marker = Marker::Init;
@@ -1484,7 +1487,7 @@ impl Calculator {
                                         return Err(CalcError::Custom("Step size cannot be zero."))
                                     },
                                     Some(Ordering::Greater) => {
-                                        while sum.current <= sum.end {
+                                        while sum.current <= sum.end || sum.is_finalized {
                                             let args = sum.params.args.last_mut()
                                                 .ok_or(CalcError::StackError)?;
                                             *args = sum.current.to_owned();
@@ -1514,11 +1517,24 @@ impl Calculator {
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
-                                            sum.current += &sum.step;
+                                            if sum.is_finalized {
+                                                let custom = self.custom_items.last_mut()
+                                                    .ok_or(CalcError::StackError)?;
+                                                let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
+                                                    return Err(CalcError::Custom("Unmatched custom item"));
+                                                };
+                                                curr_sum.locat = 0;
+                                                curr_sum.accumulator = sum.accumulator.clone();
+                                                curr_sum.is_finalized = false;
+                                                res_flow = Flow::Break;
+                                                break;
+                                            } else {
+                                                sum.current += &sum.step;
+                                            }
                                         }
                                     },
                                     Some(Ordering::Less) => {
-                                        while sum.current >= sum.end {
+                                        while sum.current >= sum.end || sum.is_finalized {
                                             let args = sum.params.args.last_mut()
                                                 .ok_or(CalcError::StackError)?;
                                             *args = sum.current.to_owned();
@@ -1548,7 +1564,20 @@ impl Calculator {
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
-                                            sum.current += &sum.step;
+                                            if sum.is_finalized {
+                                                let custom = self.custom_items.last_mut()
+                                                    .ok_or(CalcError::StackError)?;
+                                                let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
+                                                    return Err(CalcError::Custom("Unmatched custom item"));
+                                                };
+                                                curr_sum.locat = 0;
+                                                curr_sum.accumulator = sum.accumulator.clone();
+                                                curr_sum.is_finalized = false;
+                                                res_flow = Flow::Break;
+                                                break;
+                                            } else {
+                                                sum.current += &sum.step;
+                                            }
                                         }
                                     },
                                 }
