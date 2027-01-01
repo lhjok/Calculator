@@ -1483,7 +1483,7 @@ impl Calculator {
                                         while sum.current <= sum.end {
                                             let expr = sum.expression.as_ref();
                                             let args = sum.params.args.last_mut()
-                                                .ok_or(CalcError::UnknownError)?;
+                                                .ok_or(CalcError::StackError)?;
                                             *args = sum.current.to_owned();
                                             match self.parse_scope(expr, Some(&sum.params)) {
                                                 Ok(Flow::Finish) => {
@@ -1491,6 +1491,19 @@ impl Calculator {
                                                     .ok_or(CalcError::StackError)?;
                                                     self.state = State::Initial;
                                                     self.marker = Marker::Init; },
+                                                Ok(Flow::Break) => {
+                                                    let tmp = self.custom_items.pop()
+                                                        .ok_or(CalcError::StackError)?;
+                                                    let custom = self.custom_items.last_mut()
+                                                        .ok_or(CalcError::StackError)?;
+                                                    let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
+                                                        return Err(CalcError::Custom("Unmatched custom item"));
+                                                    };
+                                                    curr_sum.accumulator = sum.accumulator.clone();
+                                                    curr_sum.current = sum.current.clone();
+                                                    self.custom_items.push(tmp);
+                                                    return Ok(Flow::Break);
+                                                },
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
@@ -1501,7 +1514,7 @@ impl Calculator {
                                         while sum.current >= sum.end {
                                             let expr = sum.expression.as_ref();
                                             let args = sum.params.args.last_mut()
-                                                .ok_or(CalcError::UnknownError)?;
+                                                .ok_or(CalcError::StackError)?;
                                             *args = sum.current.to_owned();
                                             match self.parse_scope(expr, Some(&sum.params)) {
                                                 Ok(Flow::Finish) => {
@@ -1509,6 +1522,19 @@ impl Calculator {
                                                     .ok_or(CalcError::StackError)?;
                                                     self.state = State::Initial;
                                                     self.marker = Marker::Init; },
+                                                Ok(Flow::Break) => {
+                                                    let tmp = self.custom_items.pop()
+                                                        .ok_or(CalcError::StackError)?;
+                                                    let custom = self.custom_items.last_mut()
+                                                        .ok_or(CalcError::StackError)?;
+                                                    let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
+                                                        return Err(CalcError::Custom("Unmatched custom item"));
+                                                    };
+                                                    curr_sum.accumulator = sum.accumulator.clone();
+                                                    curr_sum.current = sum.current.clone();
+                                                    self.custom_items.push(tmp);
+                                                    return Ok(Flow::Break);
+                                                },
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
