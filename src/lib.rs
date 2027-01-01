@@ -1492,9 +1492,7 @@ impl Calculator {
                                                 Ok(Flow::Finish) => {
                                                     sum.accumulator += self.numbers.pop()
                                                     .ok_or(CalcError::StackError)?;
-                                                    let name = sum.name.clone();
-                                                    self.marker = Marker::Bifn(name);
-                                                    self.state = State::Initial;
+                                                    self.marker = Marker::Init;
                                                 },
                                                 Ok(Flow::Break) => {
                                                     let tmp = self.custom_items.pop()
@@ -1527,9 +1525,7 @@ impl Calculator {
                                                 Ok(Flow::Finish) => {
                                                     sum.accumulator += self.numbers.pop()
                                                     .ok_or(CalcError::StackError)?;
-                                                    let name = sum.name.clone();
-                                                    self.marker = Marker::Bifn(name);
-                                                    self.state = State::Initial;
+                                                    self.marker = Marker::Init;
                                                 },
                                                 Ok(Flow::Break) => {
                                                     let tmp = self.custom_items.pop()
@@ -1553,9 +1549,11 @@ impl Calculator {
                                         }
                                     },
                                 }
-                                let result = sum.accumulator.clone();
-                                self.numbers.push(result);
-                                self.state = State::Operand;
+                                if matches!(res_flow, Flow::Finish) {
+                                    self.numbers.push(sum.accumulator.clone());
+                                    self.marker = Marker::Bifn(sum.name.clone());
+                                    self.state = State::Operand;
+                                }
                                 Ok(res_flow)
                             },
                         },
