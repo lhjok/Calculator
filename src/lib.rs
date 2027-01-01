@@ -1144,6 +1144,14 @@ impl Calculator {
         }
     }
 
+    fn items_last_mut(&mut self) -> Result<&mut SumSpec, CalcError> {
+        let custom = self.custom_items.last_mut()
+            .ok_or(CalcError::StackError)?;
+        let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
+            return Err(CalcError::Custom("Unmatched custom item"));
+        }; Ok(curr_sum)
+    }
+
     fn builtin_func(
         &mut self, bytes: &[u8], name: Option<&[u8]>,
         params: Option<&ArgBind>, index: usize,
@@ -1502,11 +1510,7 @@ impl Calculator {
                                                 Ok(Flow::Break) => {
                                                     let tmp = self.custom_items.pop()
                                                         .ok_or(CalcError::StackError)?;
-                                                    let custom = self.custom_items.last_mut()
-                                                        .ok_or(CalcError::StackError)?;
-                                                    let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
-                                                        return Err(CalcError::Custom("Unmatched custom item"));
-                                                    };
+                                                    let curr_sum = self.items_last_mut()?;
                                                     sum.current += &sum.step;
                                                     curr_sum.accumulator = sum.accumulator.clone();
                                                     curr_sum.current = sum.current.clone();
@@ -1518,12 +1522,8 @@ impl Calculator {
                                                 Err(err) => return Err(err),
                                             }
                                             if sum.is_finalized {
-                                                let custom = self.custom_items.last_mut()
-                                                    .ok_or(CalcError::StackError)?;
-                                                let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
-                                                    return Err(CalcError::Custom("Unmatched custom item"));
-                                                };
                                                 res_flow = Flow::Break;
+                                                let curr_sum = self.items_last_mut()?;
                                                 curr_sum.accumulator = sum.accumulator.clone();
                                                 curr_sum.is_finalized = false;
                                                 curr_sum.locat = 0;
@@ -1549,11 +1549,7 @@ impl Calculator {
                                                 Ok(Flow::Break) => {
                                                     let tmp = self.custom_items.pop()
                                                         .ok_or(CalcError::StackError)?;
-                                                    let custom = self.custom_items.last_mut()
-                                                        .ok_or(CalcError::StackError)?;
-                                                    let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
-                                                        return Err(CalcError::Custom("Unmatched custom item"));
-                                                    };
+                                                    let curr_sum = self.items_last_mut()?;
                                                     sum.current += &sum.step;
                                                     curr_sum.accumulator = sum.accumulator.clone();
                                                     curr_sum.current = sum.current.clone();
@@ -1565,12 +1561,8 @@ impl Calculator {
                                                 Err(err) => return Err(err),
                                             }
                                             if sum.is_finalized {
-                                                let custom = self.custom_items.last_mut()
-                                                    .ok_or(CalcError::StackError)?;
-                                                let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
-                                                    return Err(CalcError::Custom("Unmatched custom item"));
-                                                };
                                                 res_flow = Flow::Break;
+                                                let curr_sum = self.items_last_mut()?;
                                                 curr_sum.accumulator = sum.accumulator.clone();
                                                 curr_sum.is_finalized = false;
                                                 curr_sum.locat = 0;
