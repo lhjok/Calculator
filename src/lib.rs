@@ -1477,6 +1477,7 @@ impl Calculator {
                                 self.parse_scope(&expression[expr.locat..], None)
                             },
                             BuiltinFn::Sum(sum) => {
+                                let mut res_flow = Flow::Finish;
                                 match sum.step.cmp0() {
                                     Some(Ordering::Equal) | None => {
                                         return Err(CalcError::Custom("Step size cannot be zero."))
@@ -1501,10 +1502,12 @@ impl Calculator {
                                                     let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
                                                         return Err(CalcError::Custom("Unmatched custom item"));
                                                     };
+                                                    sum.current += &sum.step;
                                                     curr_sum.accumulator = sum.accumulator.clone();
                                                     curr_sum.current = sum.current.clone();
                                                     self.custom_items.push(tmp);
-                                                    return Ok(Flow::Break);
+                                                    res_flow = Flow::Break;
+                                                    break;
                                                 },
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
@@ -1532,10 +1535,12 @@ impl Calculator {
                                                     let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
                                                         return Err(CalcError::Custom("Unmatched custom item"));
                                                     };
+                                                    sum.current += &sum.step;
                                                     curr_sum.accumulator = sum.accumulator.clone();
                                                     curr_sum.current = sum.current.clone();
                                                     self.custom_items.push(tmp);
-                                                    return Ok(Flow::Break);
+                                                    res_flow = Flow::Break;
+                                                    break;
                                                 },
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
@@ -1547,7 +1552,7 @@ impl Calculator {
                                 let result = sum.accumulator.clone();
                                 self.numbers.push(result);
                                 self.state = State::Operand;
-                                Ok(Flow::Finish)
+                                Ok(res_flow)
                             },
                         },
                     };
