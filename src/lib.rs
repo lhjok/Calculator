@@ -1134,8 +1134,8 @@ impl Calculator {
             Some(CustomItem::Bifn(BuiltinFn::Sum(sum))) => {
                 let rst_expr = sum.rst_expr.as_ref()
                 .is_some_and(|rst| rst.len() != expr.len());
-                let expr_len = (sum.locat + locat) >= sum.expression.len();
-                if rst_expr || expr_len { sum.locat = 0; }
+                let sum_locat = (sum.locat + locat) >= sum.expression.len();
+                if rst_expr || sum_locat { sum.locat = 0; }
                 sum.rst_expr = Some(Arc::from(expr));
                 sum.is_finalized = is_finalized;
                 sum.locat += locat; Ok(()) },
