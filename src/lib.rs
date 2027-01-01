@@ -1485,10 +1485,11 @@ impl Calculator {
                                     },
                                     Some(Ordering::Greater) => {
                                         while sum.current <= sum.end {
-                                            let expr = sum.expression.as_ref();
                                             let args = sum.params.args.last_mut()
                                                 .ok_or(CalcError::StackError)?;
                                             *args = sum.current.to_owned();
+                                            let expression = sum.expression.as_ref();
+                                            let expr = &expression[sum.locat..];
                                             match self.parse_scope(expr, Some(&sum.params)) {
                                                 Ok(Flow::Finish) => {
                                                     sum.accumulator += self.numbers.pop()
@@ -1518,10 +1519,11 @@ impl Calculator {
                                     },
                                     Some(Ordering::Less) => {
                                         while sum.current >= sum.end {
-                                            let expr = sum.expression.as_ref();
                                             let args = sum.params.args.last_mut()
                                                 .ok_or(CalcError::StackError)?;
                                             *args = sum.current.to_owned();
+                                            let expression = sum.expression.as_ref();
+                                            let expr = &expression[sum.locat..];
                                             match self.parse_scope(expr, Some(&sum.params)) {
                                                 Ok(Flow::Finish) => {
                                                     sum.accumulator += self.numbers.pop()
