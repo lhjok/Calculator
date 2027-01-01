@@ -15,7 +15,7 @@ use phf::Map;
 
 type Bytes = Arc<[u8]>;
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 enum Marker {
     Init,
     Oper,
@@ -1492,8 +1492,10 @@ impl Calculator {
                                                 Ok(Flow::Finish) => {
                                                     sum.accumulator += self.numbers.pop()
                                                     .ok_or(CalcError::StackError)?;
+                                                    let name = sum.name.clone();
+                                                    self.marker = Marker::Bifn(name);
                                                     self.state = State::Initial;
-                                                    self.marker = Marker::Init; },
+                                                },
                                                 Ok(Flow::Break) => {
                                                     let tmp = self.custom_items.pop()
                                                         .ok_or(CalcError::StackError)?;
@@ -1525,8 +1527,10 @@ impl Calculator {
                                                 Ok(Flow::Finish) => {
                                                     sum.accumulator += self.numbers.pop()
                                                     .ok_or(CalcError::StackError)?;
+                                                    let name = sum.name.clone();
+                                                    self.marker = Marker::Bifn(name);
                                                     self.state = State::Initial;
-                                                    self.marker = Marker::Init; },
+                                                },
                                                 Ok(Flow::Break) => {
                                                     let tmp = self.custom_items.pop()
                                                         .ok_or(CalcError::StackError)?;
