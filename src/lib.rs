@@ -1130,9 +1130,10 @@ impl Calculator {
         let info = "SumFn data is empty.";
         match self.custom_items.last_mut() {
             Some(CustomItem::Bifn(BuiltinFn::Sum(sum))) => {
-                if let Some(rst) = &sum.rst_expr {
-                    if rst.len() != expr.len() {
-                        sum.locat = 0; } }
+                let rst_expr = sum.rst_expr.as_ref()
+                .is_some_and(|rst| rst.len() != expr.len());
+                let expr_len = (sum.locat + locat) >= sum.expression.len();
+                if rst_expr || expr_len { sum.locat = 0; }
                 sum.rst_expr = Some(Arc::from(expr));
                 sum.locat += locat; Ok(()) },
             Some(_) => { Err(CalcError::CustomAt((end+1, info))) },
