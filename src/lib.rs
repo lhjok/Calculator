@@ -1523,10 +1523,10 @@ impl Calculator {
                                                 let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
                                                     return Err(CalcError::Custom("Unmatched custom item"));
                                                 };
-                                                curr_sum.locat = 0;
+                                                res_flow = Flow::Break;
                                                 curr_sum.accumulator = sum.accumulator.clone();
                                                 curr_sum.is_finalized = false;
-                                                res_flow = Flow::Break;
+                                                curr_sum.locat = 0;
                                                 break;
                                             } else {
                                                 sum.current += &sum.step;
@@ -1570,10 +1570,10 @@ impl Calculator {
                                                 let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
                                                     return Err(CalcError::Custom("Unmatched custom item"));
                                                 };
-                                                curr_sum.locat = 0;
+                                                res_flow = Flow::Break;
                                                 curr_sum.accumulator = sum.accumulator.clone();
                                                 curr_sum.is_finalized = false;
-                                                res_flow = Flow::Break;
+                                                curr_sum.locat = 0;
                                                 break;
                                             } else {
                                                 sum.current += &sum.step;
