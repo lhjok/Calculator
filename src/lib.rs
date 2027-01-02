@@ -1163,6 +1163,7 @@ impl Calculator {
         *args = reduce.current.to_owned();
         let expression = reduce.expression.as_ref();
         let expr = &expression[reduce.locat..];
+        let ctx = self.context.clone();
         match self.parse_scope(expr, Some(&reduce.params)) {
             Ok(Flow::Finish) => {
                 self.marker = Marker::Init;
@@ -1182,7 +1183,8 @@ impl Calculator {
                     .ok_or(CalcError::StackError)?;
                 let curr_sum = self.items_last_mut()?;
                 reduce.current += &reduce.step;
-                curr_sum.accumulator = reduce.accumulator.clone();
+                curr_sum.accumulator = reduce.accumulator
+                    .clone().accuracy(&ctx)?;
                 curr_sum.current = reduce.current.clone();
                 self.custom_items.push(tmp);
                 return Ok(false);
@@ -1192,7 +1194,8 @@ impl Calculator {
         }
         if reduce.is_finalized {
             let curr_sum = self.items_last_mut()?;
-            curr_sum.accumulator = reduce.accumulator.clone();
+            curr_sum.accumulator = reduce.accumulator
+                .clone().accuracy(&ctx)?;
             curr_sum.is_finalized = false;
             curr_sum.locat = 0;
             Ok(false)
@@ -1567,8 +1570,10 @@ impl Calculator {
                                     },
                                 }
                                 if matches!(res_flow, Flow::Finish) {
-                                    self.numbers.push(reduce.accumulator.clone());
+                                    let accumulator = reduce.accumulator
+                                        .clone().accuracy(&self.context)?;
                                     self.marker = Marker::Bifn(reduce.name.clone());
+                                    self.numbers.push(accumulator);
                                     self.state = State::Operand;
                                 }
                                 Ok(res_flow)
