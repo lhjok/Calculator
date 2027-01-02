@@ -86,7 +86,8 @@ enum CustomItem {
 #[derive(Clone)]
 enum BuiltinFn {
     Expr(ExprSpec),
-    Sum(SumSpec),
+    Prod(ReduceSpec),
+    Sum(ReduceSpec),
 }
 
 #[derive(Clone)]
@@ -395,7 +396,7 @@ struct CustomVar {
 }
 
 #[derive(Clone)]
-struct SumSpec {
+struct ReduceSpec {
     locat: usize,
     start: Float,
     current: Float,
@@ -780,7 +781,7 @@ impl CmpOp {
     }
 }
 
-impl SumSpec {
+impl ReduceSpec {
     fn new(prec: u32) -> Self {
         Self {
             locat: 0,
@@ -1126,7 +1127,7 @@ impl Calculator {
         }
     }
 
-    fn mark_sum_scope(
+    fn mark_reduce_scope(
         &mut self, expr: &[u8], locat: usize, end: usize, is_finalized: bool,
     ) -> Result<(), CalcError> {
         let info = "SumFn data is empty.";
@@ -1144,7 +1145,7 @@ impl Calculator {
         }
     }
 
-    fn items_last_mut(&mut self) -> Result<&mut SumSpec, CalcError> {
+    fn items_last_mut(&mut self) -> Result<&mut ReduceSpec, CalcError> {
         let custom = self.custom_items.last_mut()
             .ok_or(CalcError::StackError)?;
         let CustomItem::Bifn(BuiltinFn::Sum(curr_sum)) = custom else {
@@ -1231,83 +1232,84 @@ impl Calculator {
             self.state = State::Initial;
             self.marker = Marker::Init;
             return Ok(Some(Flow::Break));
-        } else if matches!(name, b"sum") {
-            let sum_tail = &bytes[index+1..];
-            let end = find_rparen(sum_tail)
+        } else if matches!(name, b"sum" | b"product") {
+            let reduce_tail = &bytes[index+1..];
+            let end = find_rparen(reduce_tail)
             .ok_or(CalcError::SyntaxError(index+1))?;
             if let Marker::Bifn(_) = &self.marker {
                 let mut item = self.swap_items.pop()
                     .ok_or(CalcError::StackError)?;
-                let CustomItem::Bifn(BuiltinFn::Sum(sum)) = &mut item else {
+                let (CustomItem::Bifn(BuiltinFn::Sum(reduce)) |
+                CustomItem::Bifn(BuiltinFn::Prod(reduce))) = &mut item else {
                     return Err(CalcError::UnknownError)
                 };
-                for arg in &sum.args {
+                for arg in &reduce.args {
                     let value = self.numbers.pop()
                         .ok_or(CalcError::StackError)?;
                     let error = Err(CalcError::UnknownError);
                     match arg.as_ref() {
-                        "end" => sum.end = value,
+                        "end" => reduce.end = value,
                         "start" => {
-                            sum.current = value.clone();
-                            sum.params.args.push(value.clone());
-                            sum.start = value;
+                            reduce.current = value.clone();
+                            reduce.params.args.push(value.clone());
+                            reduce.start = value;
                         },
-                        "step" => sum.step = value,
+                        "step" => reduce.step = value,
                         _ => return error
                     }
                 }
-                self.mark_sum_scope(bytes, index+1+end, end, true)?;
+                self.mark_reduce_scope(bytes, index+1+end, end, true)?;
                 self.custom_items.push(item);
             } else if matches!(self.marker, Marker::Char) {
-                let mut sum = SumSpec::new(self.context.prec);
-                let mut sum_params: Vec<Bytes> = Vec::new();
-                extract_arg_groups(sum_tail, &mut sum_params, end)?;
-                if sum_params.len() != 5 {
+                let mut reduce = ReduceSpec::new(self.context.prec);
+                let mut reduce_params: Vec<Bytes> = Vec::new();
+                extract_arg_groups(reduce_tail, &mut reduce_params, end)?;
+                if reduce_params.len() != 5 {
                     return Err(CalcError::FuncArityMismatch((end+1, 5)));
                 } else if let Some(bind) = params {
-                    sum.params = bind.to_owned();
+                    reduce.params = bind.to_owned();
                 }
-                sum.variable = Arc::from(sum_params[0].clone());
-                sum.expression = Arc::from(sum_params[4].clone());
-                sum.params.params.push(Arc::from(sum_params[0].clone()));
-                sum.name = Arc::from(name);
+                reduce.variable = Arc::from(reduce_params[0].clone());
+                reduce.expression = Arc::from(reduce_params[4].clone());
+                reduce.params.params.push(Arc::from(reduce_params[0].clone()));
+                reduce.name = Arc::from(name);
                 let mut items: Vec<CustomItem> = Vec::new();
-                match parsed_expr(&sum_params[1], &self.context)? {
+                match parsed_expr(&reduce_params[1], &self.context)? {
                     ParsedExpr::Value(value) => {
-                        sum.current = value.clone();
-                        sum.params.args.push(value.clone());
-                        sum.start = value;
+                        reduce.current = value.clone();
+                        reduce.params.args.push(value.clone());
+                        reduce.start = value;
                     },
                     ParsedExpr::Expr(expr) => {
-                        sum.args.push(Arc::from("start"));
+                        reduce.args.push(Arc::from("start"));
                         let spec = ExprSpec::from(Arc::from(name), expr);
                         items.push(CustomItem::Bifn(BuiltinFn::Expr(spec)));
                     }
                 }
-                match parsed_expr(&sum_params[2], &self.context)? {
-                    ParsedExpr::Value(value) => sum.end = value,
+                match parsed_expr(&reduce_params[2], &self.context)? {
+                    ParsedExpr::Value(value) => reduce.end = value,
                     ParsedExpr::Expr(expr) => {
-                        sum.args.push(Arc::from("end"));
+                        reduce.args.push(Arc::from("end"));
                         let spec = ExprSpec::from(Arc::from(name), expr);
                         items.push(CustomItem::Bifn(BuiltinFn::Expr(spec)));
                     }
                 }
-                match parsed_expr(&sum_params[3], &self.context)? {
-                    ParsedExpr::Value(value) => sum.step = value,
+                match parsed_expr(&reduce_params[3], &self.context)? {
+                    ParsedExpr::Value(value) => reduce.step = value,
                     ParsedExpr::Expr(expr) => {
-                        sum.args.push(Arc::from("step"));
+                        reduce.args.push(Arc::from("step"));
                         let spec = ExprSpec::from(Arc::from(name), expr);
                         items.push(CustomItem::Bifn(BuiltinFn::Expr(spec)));
                     }
                 }
-                let sum_fn = BuiltinFn::Sum(sum);
-                let sum_item = CustomItem::Bifn(sum_fn);
+                let reduce_fn = BuiltinFn::Sum(reduce);
+                let reduce_item = CustomItem::Bifn(reduce_fn);
                 if items.is_empty() {
-                    self.mark_sum_scope(bytes, index+1+end, end, true)?;
-                    self.custom_items.push(sum_item);
+                    self.mark_reduce_scope(bytes, index+1+end, end, true)?;
+                    self.custom_items.push(reduce_item);
                 } else {
-                    self.swap_items.push(sum_item);
-                    self.mark_sum_scope(bytes, index, index, false)?;
+                    self.swap_items.push(reduce_item);
+                    self.mark_reduce_scope(bytes, index, index, false)?;
                     self.custom_items.append(&mut items);
                     self.state = State::Initial;
                     self.marker = Marker::Init;
@@ -1359,6 +1361,8 @@ impl Calculator {
                 self.marker = match item {
                     BuiltinFn::Expr(expr) =>
                         Marker::Bifn(expr.name.clone()),
+                    BuiltinFn::Prod(prod) =>
+                        Marker::Bifn(prod.name.clone()),
                     BuiltinFn::Sum(sum) =>
                         Marker::Bifn(sum.name.clone()),
                 }; Ok(Flow::Finish)
@@ -1488,22 +1492,22 @@ impl Calculator {
                                 let expression = expr.expression.as_ref();
                                 self.parse_scope(&expression[expr.locat..], None)
                             },
-                            BuiltinFn::Sum(sum) => {
+                            BuiltinFn::Sum(reduce) | BuiltinFn::Prod(reduce) => {
                                 let mut res_flow = Flow::Finish;
-                                match sum.step.cmp0() {
+                                match reduce.step.cmp0() {
                                     Some(Ordering::Equal) | None => {
                                         return Err(CalcError::Custom("Step size cannot be zero."))
                                     },
                                     Some(Ordering::Greater) => {
-                                        while sum.current <= sum.end || sum.is_finalized {
-                                            let args = sum.params.args.last_mut()
+                                        while reduce.current <= reduce.end || reduce.is_finalized {
+                                            let args = reduce.params.args.last_mut()
                                                 .ok_or(CalcError::StackError)?;
-                                            *args = sum.current.to_owned();
-                                            let expression = sum.expression.as_ref();
-                                            let expr = &expression[sum.locat..];
-                                            match self.parse_scope(expr, Some(&sum.params)) {
+                                            *args = reduce.current.to_owned();
+                                            let expression = reduce.expression.as_ref();
+                                            let expr = &expression[reduce.locat..];
+                                            match self.parse_scope(expr, Some(&reduce.params)) {
                                                 Ok(Flow::Finish) => {
-                                                    sum.accumulator += self.numbers.pop()
+                                                    reduce.accumulator += self.numbers.pop()
                                                     .ok_or(CalcError::StackError)?;
                                                     self.marker = Marker::Init;
                                                 },
@@ -1511,9 +1515,9 @@ impl Calculator {
                                                     let tmp = self.custom_items.pop()
                                                         .ok_or(CalcError::StackError)?;
                                                     let curr_sum = self.items_last_mut()?;
-                                                    sum.current += &sum.step;
-                                                    curr_sum.accumulator = sum.accumulator.clone();
-                                                    curr_sum.current = sum.current.clone();
+                                                    reduce.current += &reduce.step;
+                                                    curr_sum.accumulator = reduce.accumulator.clone();
+                                                    curr_sum.current = reduce.current.clone();
                                                     self.custom_items.push(tmp);
                                                     res_flow = Flow::Break;
                                                     break;
@@ -1521,28 +1525,28 @@ impl Calculator {
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
-                                            if sum.is_finalized {
+                                            if reduce.is_finalized {
                                                 res_flow = Flow::Break;
                                                 let curr_sum = self.items_last_mut()?;
-                                                curr_sum.accumulator = sum.accumulator.clone();
+                                                curr_sum.accumulator = reduce.accumulator.clone();
                                                 curr_sum.is_finalized = false;
                                                 curr_sum.locat = 0;
                                                 break;
                                             } else {
-                                                sum.current += &sum.step;
+                                                reduce.current += &reduce.step;
                                             }
                                         }
                                     },
                                     Some(Ordering::Less) => {
-                                        while sum.current >= sum.end || sum.is_finalized {
-                                            let args = sum.params.args.last_mut()
+                                        while reduce.current >= reduce.end || reduce.is_finalized {
+                                            let args = reduce.params.args.last_mut()
                                                 .ok_or(CalcError::StackError)?;
-                                            *args = sum.current.to_owned();
-                                            let expression = sum.expression.as_ref();
-                                            let expr = &expression[sum.locat..];
-                                            match self.parse_scope(expr, Some(&sum.params)) {
+                                            *args = reduce.current.to_owned();
+                                            let expression = reduce.expression.as_ref();
+                                            let expr = &expression[reduce.locat..];
+                                            match self.parse_scope(expr, Some(&reduce.params)) {
                                                 Ok(Flow::Finish) => {
-                                                    sum.accumulator += self.numbers.pop()
+                                                    reduce.accumulator += self.numbers.pop()
                                                     .ok_or(CalcError::StackError)?;
                                                     self.marker = Marker::Init;
                                                 },
@@ -1550,9 +1554,9 @@ impl Calculator {
                                                     let tmp = self.custom_items.pop()
                                                         .ok_or(CalcError::StackError)?;
                                                     let curr_sum = self.items_last_mut()?;
-                                                    sum.current += &sum.step;
-                                                    curr_sum.accumulator = sum.accumulator.clone();
-                                                    curr_sum.current = sum.current.clone();
+                                                    reduce.current += &reduce.step;
+                                                    curr_sum.accumulator = reduce.accumulator.clone();
+                                                    curr_sum.current = reduce.current.clone();
                                                     self.custom_items.push(tmp);
                                                     res_flow = Flow::Break;
                                                     break;
@@ -1560,22 +1564,22 @@ impl Calculator {
                                                 Ok(_) => return Err(CalcError::UnknownError),
                                                 Err(err) => return Err(err),
                                             }
-                                            if sum.is_finalized {
+                                            if reduce.is_finalized {
                                                 res_flow = Flow::Break;
                                                 let curr_sum = self.items_last_mut()?;
-                                                curr_sum.accumulator = sum.accumulator.clone();
+                                                curr_sum.accumulator = reduce.accumulator.clone();
                                                 curr_sum.is_finalized = false;
                                                 curr_sum.locat = 0;
                                                 break;
                                             } else {
-                                                sum.current += &sum.step;
+                                                reduce.current += &reduce.step;
                                             }
                                         }
                                     },
                                 }
                                 if matches!(res_flow, Flow::Finish) {
-                                    self.numbers.push(sum.accumulator.clone());
-                                    self.marker = Marker::Bifn(sum.name.clone());
+                                    self.numbers.push(reduce.accumulator.clone());
+                                    self.marker = Marker::Bifn(reduce.name.clone());
                                     self.state = State::Operand;
                                 }
                                 Ok(res_flow)
